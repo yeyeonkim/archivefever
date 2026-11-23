@@ -11,6 +11,8 @@ import java.awt.image.*;
 public final class MenuObjectButton extends JButton {
     private static final int PAD=28,LIFT=12,RES=2;
     private final BufferedImage artwork;
+    private AffineTransform cardTransform;
+    private BufferedImage customCard;
     private final String label;
     private final int labelX,labelY;
     private final Timer animation;
@@ -35,6 +37,7 @@ public final class MenuObjectButton extends JButton {
         image.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
         image.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_BICUBIC);
         image.translate(x+bw/2-left,y+bh/2-top);image.rotate(radians);image.translate(-width/2,-height/2);
+        if(idCard) cardTransform=image.getTransform();
         SceneImages.cover(image,source,0,0,(int)Math.round(width),(int)Math.round(height));image.dispose();
         if(idCard){
             Graphics2D mask=shape.createGraphics();mask.scale(RES,RES);
@@ -64,6 +67,17 @@ public final class MenuObjectButton extends JButton {
             @Override public void mouseExited(MouseEvent e){hovered=false;animation.start();}
         });
     }
+    public void setProfilePhoto(BufferedImage photo){
+        if(cardTransform==null)return;
+        BufferedImage card=new BufferedImage(1570,1000,BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g=card.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        SceneImages.cover(g,photo,78,50,564,631);
+        g.drawImage(AppTheme.image("images/menu/id-card-frame.png"),0,0,null);
+        g.dispose();
+        customCard=card;
+        repaint();
+    }
     public float liftAmount(){return lift;}
     public void resetHover(){animation.stop();hovered=false;lift=0;repaint();}
     @Override public void removeNotify(){resetHover();super.removeNotify();}
@@ -82,6 +96,13 @@ public final class MenuObjectButton extends JButton {
         g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS,RenderingHints.VALUE_FRACTIONALMETRICS_ON);
         AffineTransform image=new AffineTransform();image.translate(0,offset);image.scale(1.0/RES,1.0/RES);
         g.drawImage(artwork,image,null);
+        if(customCard!=null){
+            Graphics2D card=(Graphics2D)g.create();
+            card.transform(image);
+            card.transform(cardTransform);
+            SceneImages.cover(card,customCard,0,0,178,113);
+            card.dispose();
+        }
         g.setFont(AppFonts.headingRegular(20));
         Shape letters=g.getFont().createGlyphVector(g.getFontRenderContext(),label)
                 .getOutline(labelX,labelY+17+offset);

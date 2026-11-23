@@ -41,7 +41,7 @@ public class PaperPopup extends JPanel {
                 g.setFont(font);fm=g.getFontMetrics();
                 int baseline=(getHeight()-fm.getHeight())/2+fm.getAscent();
                 boolean settled=Boolean.TRUE.equals(getClientProperty(SETTLED));
-                g.setColor(isEnabled()||settled?Color.BLACK:new Color(0x666666));
+                g.setColor(isEnabled()||settled?getForeground():new Color(0x666666));
                 g.drawString(getText(),0,baseline);
                 g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
                 g.setStroke(new BasicStroke(.65f));
@@ -50,7 +50,7 @@ public class PaperPopup extends JPanel {
                 g.dispose();
             }
         };
-        button.setBounds(x,y,width,height);button.setFont(AppFonts.typewriter(24));
+        button.setForeground(Color.BLACK);button.setBounds(x,y,width,height);button.setFont(AppFonts.typewriter(24));
         button.setBorder(null);button.setOpaque(false);button.setContentAreaFilled(false);button.setFocusPainted(false);
         button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         button.getAccessibleContext().setAccessibleName(name);

@@ -96,7 +96,7 @@ public final class AppShell extends JPanel {
         add(selectionPopup,0);
         notificationPopup=new NotificationPopup(this::dismissMenuPopups,this.notificationSound,
                 ()->demoSocial.confirmRequest(DemoSocial.REQUESTER_ID),()->demoSocial.declineRequest(DemoSocial.REQUESTER_ID));
-        profilePopup=new ProfilePopup(this::dismissMenuPopups,this::logout);
+        profilePopup=new ProfilePopup(this::dismissMenuPopups,this::logout,menuPanel::setProfilePhoto);
         for(JPanel popup:new JPanel[]{notificationPopup,profilePopup}){
             popup.setBounds(0,0,412,917);popup.setVisible(false);add(popup,0);
         }

@@ -23,6 +23,7 @@ public final class MenuPanel extends JPanel {
         JLabel title=new JLabel("menu",SwingConstants.CENTER);title.setFont(AppFonts.heading(36));
         title.setForeground(AppColors.BROWN);title.setBounds(30,25,352,45);add(title,0);
     }
+    public void setProfilePhoto(BufferedImage photo){objects.get(2).setProfilePhoto(photo);}
     public void resetHover(){objects.forEach(MenuObjectButton::resetHover);}
     @Override protected void paintComponent(Graphics graphics){
         super.paintComponent(graphics);Graphics2D g=(Graphics2D)graphics.create();
