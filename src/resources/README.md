@@ -147,6 +147,19 @@ API (see backend/README.md). AppShell.connectSocial switches the screens over.
 MenuFlowSmokeTest covers menu hit areas, exact hover height, modal interception,
 confirmation state, dismissal, logout/login and interactions at 65% scale.
 
+## Signing in on the desktop
+
+With a server (-Darchivefever.api), the Kakao button signs in through the host.
+DesktopHost asks the server which ways it offers (/api/auth/options). Kakao goes
+through the computer's own browser: the app listens on a free port of 127.0.0.1,
+opens the server's Kakao sign-in for that port and a random nonce, and shows a
+small window that waits, with the address to open by hand and "취소". The server
+sends the browser back to that port with a one-time grant, which the app trades
+for its own session (see backend/README.md). An answer without the app's nonce is
+turned away; the wait ends after five minutes. A server without a Kakao key is
+signed in to by name, as before. DesktopSignInSmokeTest covers the round trip, a
+stray answer, cancelling and a sign-in that failed at Kakao, with a stand-in browser.
+
 
 ## Add book and scan confirmation
 
@@ -177,6 +190,12 @@ confirmation hooks are isolated in ScanConfirmationPopup for later integration.
 
 ScaledAppView keeps the original mouse-click target when release opens a modal,
 preventing that same click from immediately dismissing the new popup.
+On the desktop it draws the app into a picture of its own, at the display's
+resolution, and puts that on the window in one piece: drawn straight onto the
+window with Windows display scaling (125%), parts of the app were painted by
+Swing's own double buffering without the shrinking, over the top of the screen.
+The browser page keeps drawing straight onto its stage, which has its own buffer
+(WebMain calls setPaintsThroughPicture(false)).
 AddBookFlowSmokeTest covers sound decoding, one sound per scan, retry/dismissal,
 modal navigation blocking, an empty result area and scaled scan/no interactions.
 
