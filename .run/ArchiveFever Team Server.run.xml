@@ -1,0 +1,10 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="ArchiveFever Team Server" type="Application" factoryName="Application">
+    <option name="MAIN_CLASS_NAME" value="Main" />
+    <module name="ArchiveFever" />
+    <option name="VM_PARAMETERS" value="-Darchivefever.api=https://undrilled-suffocate-tarot.ngrok-free.dev" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

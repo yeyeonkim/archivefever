@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
+import 'package:image_picker/image_picker.dart' show ImagePicker, ImageSource;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -150,14 +151,14 @@ class _ShellScreenState extends State<ShellScreen> with WidgetsBindingObserver {
         _placeCamera(request);
       case CaptureRequest():
         _capture();
-      case PageCaptureRequest():
-        _capturePage();
+      case PageCaptureRequest(:final gallery):
+        _capturePage(gallery);
       case SavePassageRequest(:final request, :final isbn13):
         _savePassage(request, isbn13);
       case PassageSaved(:final request, :final saved):
         _saving.remove(request)?.complete(saved);
-      case ScanRequest(:final scanId):
-        _scan(scanId);
+      case ScanRequest(:final scanId, :final gallery):
+        _scan(scanId, gallery);
       case OpenUrlRequest(:final url):
         _open(url);
       case SignedIn():
@@ -257,16 +258,21 @@ class _ShellScreenState extends State<ShellScreen> with WidgetsBindingObserver {
 
   /// Scan was pressed on the sentence screen: photograph the page, show the photo where
   /// the preview was and read its text, all on the phone.
-  Future<void> _capturePage() async {
+  Future<String?> _galleryPhoto() async =>
+      (await ImagePicker().pickImage(source: ImageSource.gallery))?.path;
+
+  Future<void> _capturePage(bool gallery) async {
     final camera = _camera;
-    if (camera == null || !camera.value.isInitialized || camera.value.isTakingPicture) return;
+    if (!gallery && (camera == null || !camera.value.isInitialized || camera.value.isTakingPicture)) return;
     final review = _PageReview();
     _dropPage();
     setState(() => _page = review);
     try {
-      final shot = await camera.takePicture();
-      await camera.pausePreview().catchError((Object _) {});
-      final file = File(shot.path);
+      final path = gallery ? await _galleryPhoto() : (await camera!.takePicture()).path;
+      if (!mounted || _page != review) return;
+      if (path == null) { _retakePage(); return; }
+      await camera?.pausePreview().catchError((Object _) {});
+      final file = File(path);
       try {
         final photo = await decodeImageFromList(await file.readAsBytes());
         if (!mounted || _page != review) {
@@ -274,12 +280,12 @@ class _ShellScreenState extends State<ShellScreen> with WidgetsBindingObserver {
           return;
         }
         setState(() => review.photo = photo);
-        final lines = await _reader.read(shot.path);
+        final lines = await _reader.read(path);
         if (!mounted || _page != review) return;
         setState(() => review.lines = lines);
       } finally {
         // The photo was only needed to read the text and to show it; neither needs the file.
-        file.delete().ignore();
+        if (!gallery) file.delete().ignore();
       }
     } on Exception {
       if (mounted && _page == review) setState(() => review.unreadable = true);
@@ -354,7 +360,7 @@ class _ShellScreenState extends State<ShellScreen> with WidgetsBindingObserver {
 
   // --- Scanning -----------------------------------------------------------------------
 
-  Future<void> _scan(String scanId) async {
+  Future<void> _scan(String scanId, bool gallery) async {
     final shot = _shot;
     _shot = null;
     if (shot != null) {
@@ -366,7 +372,7 @@ class _ShellScreenState extends State<ShellScreen> with WidgetsBindingObserver {
     }
     if (_uploading) return;
     setState(() => _uploading = true);
-    final outcome = await _scans.scan(scanId);
+    final outcome = await _scans.scan(scanId, takePhoto: gallery ? _galleryPhoto : null);
     if (!mounted) return;
     setState(() => _uploading = false);
     if (outcome == ScanOutcome.failed) _offerRetry(scanId);

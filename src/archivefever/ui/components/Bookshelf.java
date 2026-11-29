@@ -34,8 +34,8 @@ public final class Bookshelf extends JPanel {
         this.books=List.copyOf(books);
         removeAll();
         int row=1, x=10;
-        // Fill the second shelf first, as in the design, then the remaining shelves.
-        int[] bottoms={184,184,552,736};
+        // Fill each shelf from left to right, starting at the top.
+        int[] bottoms={184,368,552,736};
         for (BookSpine book:this.books) {
             if (x+book.width()>369) { row++; x=10; }
             if (row>4) break;
@@ -44,12 +44,14 @@ public final class Bookshelf extends JPanel {
             spine.setBounds(x,bottoms[row-1]-172,book.width(),172);
             spine.setToolTipText(book.title());
             spine.getAccessibleContext().setAccessibleName(book.title());
-            spine.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            spine.addMouseListener(new java.awt.event.MouseAdapter() {
-                @Override public void mouseClicked(java.awt.event.MouseEvent e) {
-                    onBookSelected.accept(book);
-                }
-            });
+            if(onBookSelected!=null) {
+                spine.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+                spine.addMouseListener(new java.awt.event.MouseAdapter() {
+                    @Override public void mouseClicked(java.awt.event.MouseEvent e) {
+                        onBookSelected.accept(book);
+                    }
+                });
+            }
             add(spine);
             x+=book.width()+1;
         }

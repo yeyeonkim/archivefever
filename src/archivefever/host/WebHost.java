@@ -60,6 +60,11 @@ public final class WebHost implements HostBridge {
         post("{\"type\":\"scan\",\"scanId\":"+Json.quote(scanId)+"}");
     }
 
+    @Override public void uploadBook(String scanId){
+        post("{\"type\":\"scan\",\"gallery\":true,\"scanId\":"+Json.quote(scanId)+"}");
+    }
+    @Override public void uploadPage(){post("{\"type\":\"capturePage\",\"gallery\":true}");}
+
     @Override public void capturePage() {post("{\"type\":\"capturePage\"}");}
 
     @Override public void savePassage(String isbn13,Consumer<PassageResult> done) {

@@ -17,13 +17,11 @@ public final class FriendPanel extends SocialPanel {
     private enum View {LIST,FIND,LIBRARY,SWAP}
     private static final int PAGE_SIZE=4, ROW=121, LIST_TOP=116, FIND_TOP=190, FIND_BOTTOM=790;
     private static final int SCROLL_STEP=60, SEARCH_DELAY_MILLIS=250;    private static final int[] BUST_X={26,28,28,26}, BUST_Y={-11,-8,-8,-8}, BUST_SIZE={139,136,136,139};
-    private static final int[] SHELF_FLOORS={314,475,614};
     private static final Color PILL_MUTED=new Color(0x7A736B);
     private static final BufferedImage DAMASK=AppTheme.image("images/social/damask.png");
     private static final BufferedImage PAPER=AppTheme.image("images/main/book-popup-paper.png");
     private static final BufferedImage BUST_A=AppTheme.image("images/social/bust-a.png");
     private static final BufferedImage BUST_B=AppTheme.image("images/social/bust-b.png");
-    private static final BufferedImage CABINET=AppTheme.image("images/social/cabinet.png");
     private static final BufferedImage WALL=AppTheme.image("images/read/wall.png");
     private static final Shape SEARCH_ICON=SceneImages.svgPath("images/social/search.svg");
     private Social social;
@@ -36,8 +34,8 @@ public final class FriendPanel extends SocialPanel {
     private final JButton previous=link("prev","이전 페이지",40,665,52,28,typewriter(20),AppColors.LIGHT_BROWN);
     private final JButton next=link("next","다음 페이지",112,665,52,28,typewriter(20),AppColors.LIGHT_BROWN);
     private final Bookshelf shelf;
+    private final Bookshelf friendShelf=new Bookshelf(List.of(),null);
     private List<Friend> friends=List.of(), results=List.of();
-    private List<BookSpine> library=List.of();
     private Friend openFriend;
     private View view=View.LIST;
     private int page, findScroll;
@@ -67,8 +65,10 @@ public final class FriendPanel extends SocialPanel {
         next.addActionListener(e->showPage(page+1));
         shelf=new Bookshelf(List.of(),this::askSwap);
         shelf.setBounds(18,86,377,749);shelf.setTinted(true);
+        friendShelf.setBounds(shelf.getBounds());
+        friendShelf.setTinted(true);
         rows.setOpaque(false);rows.setBounds(0,23,412,894);
-        for(JComponent component:new JComponent[]{search,searchButton,findMore,previous,next,shelf,rows})add(component);
+        for(JComponent component:new JComponent[]{search,searchButton,findMore,previous,next,shelf,friendShelf,rows})add(component);
         showView(View.LIST);
     }
 
@@ -83,7 +83,7 @@ public final class FriendPanel extends SocialPanel {
 
     public void reset() {
         cancelRequests();search.setText("");searchTimer.stop();
-        friends=List.of();results=List.of();library=List.of();openFriend=null;findScroll=0;
+        friends=List.of();results=List.of();friendShelf.setBooks(List.of());openFriend=null;findScroll=0;
         showView(View.LIST);
     }
 
@@ -166,12 +166,11 @@ public final class FriendPanel extends SocialPanel {
     }
 
     private void openLibrary(Friend friend,View target) {
-        openFriend=friend;library=List.of();shelf.setBooks(List.of());showView(target);
+        openFriend=friend;friendShelf.setBooks(List.of());shelf.setBooks(List.of());showView(target);
         // A swap can be asked for only with a book both have; a visit shows the whole shelf.
         boolean swapping=target==View.SWAP;
         request("loading shelf...",()->swapping?social.swappable(friend.id()):social.library(friend.id()),books->{
-            library=books;
-            if(swapping)shelf.setBooks(books);else showPage(0);
+            (swapping?shelf:friendShelf).setBooks(books);
             if(books.isEmpty())setMessage(swapping?"no books in common":"no books yet");
         });
     }
@@ -201,7 +200,8 @@ public final class FriendPanel extends SocialPanel {
         search.setVisible(finding);searchButton.setVisible(finding);
         findMore.setVisible(target==View.LIST);
         shelf.setVisible(target==View.SWAP);
-        rows.setVisible(target!=View.SWAP);
+        friendShelf.setVisible(target==View.LIBRARY);
+        rows.setVisible(target==View.LIST || target==View.FIND);
         setBackAction(target==View.LIST?null:this::backToList);
         showPage(0);
     }
@@ -219,7 +219,7 @@ public final class FriendPanel extends SocialPanel {
             // With results on the paper, status moves to a slip so it never sits on a row.
             setStatusArea(results.isEmpty()?200:746,!results.isEmpty());
             addResultRows();
-        } else if(view==View.LIBRARY)addSpines();
+        }
         rows.revalidate();repaint();
     }
 
@@ -285,28 +285,13 @@ public final class FriendPanel extends SocialPanel {
         drawText(g,"ADDED",font,AppColors.GRAY,295+(74-textWidth(g,"ADDED",font))/2,y+4,false);
     }
 
-    private void addSpines() {
-        int shelfIndex=0, x=53;
-        for(BookSpine book:library) {
-            int width=Math.max(1,Math.round(book.width()*118f/172));
-            if(x+width>333) {shelfIndex++;x=53;}
-            if(shelfIndex>=SHELF_FLOORS.length)break;
-            JLabel spine=new JLabel(new ImageIcon(book.image().getScaledInstance(width,118,Image.SCALE_SMOOTH)));
-            spine.setBounds(x,SHELF_FLOORS[shelfIndex]-118-23,width,118);
-            spine.setToolTipText(book.title());spine.getAccessibleContext().setAccessibleName(book.title());
-            rows.add(spine);
-            x+=width+1;
-        }
-    }
-
     @Override void paintScene(Graphics2D g) {
         SceneImages.cover(g,DAMASK,-6,-1,418,557);
         SceneImages.cover(g,DAMASK,-4,556,418,557);
         switch(view) {
             case LIST->paintList(g);
             case FIND->paintFind(g);
-            case LIBRARY->paintLibrary(g);
-            case SWAP->paintSwap(g);
+            case LIBRARY,SWAP->paintShelf(g);
         }
     }
 
@@ -361,20 +346,12 @@ public final class FriendPanel extends SocialPanel {
         }
     }
 
-    private void paintLibrary(Graphics2D g) {
-        drawShadowed(g,CABINET,-12,106,430,799,10,20,8,.25f);
-        if(openFriend==null)return;
-        String name=openFriend.name();
-        String title=(name.isEmpty()?name:Character.toUpperCase(name.charAt(0))+name.substring(1))+"’s book Archive";
-        Font font=fitted(g,title,korean(title)?AppFonts.body(30):typewriter(36),380);
-        float width=textWidth(g,title,font);
-        drawText(g,title,font,new Color(0x6F6B47),206-width/2,71+(36-font.getSize2D())/2,false);
-    }
-
-    private void paintSwap(Graphics2D g) {
+    private void paintShelf(Graphics2D g) {
         Graphics2D wall=(Graphics2D)g.create();wall.clipRect(0,830,412,87);
         SceneImages.cover(wall,WALL,-51,830,496,917);
         wall.setColor(new Color(245,156,156,61));wall.fillRect(0,830,412,87);wall.dispose();
-        drawText(g,"Books for Swap",AppFonts.heading(36),AppColors.BROWN,100,30,false);
+        String title=view==View.LIBRARY && openFriend!=null?openFriend.name()+"’s book Archive":"Books for Swap";
+        Font font=fitted(g,title,korean(title)?AppFonts.body(30):AppFonts.heading(36),370);
+        drawText(g,title,font,AppColors.BROWN,(412-textWidth(g,title,font))/2,30,false);
     }
 }

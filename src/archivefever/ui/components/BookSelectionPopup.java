@@ -45,10 +45,12 @@ public final class BookSelectionPopup extends PaperPopup {
         }));
         // Under the two things to do with a book, and smaller: the one that undoes having it.
         if(onRemove!=null) {
-            JButton remove=action("remove from shelf","책 빼기 선택",116,468,180,26,()->{
+            LinkLabel remove=new LinkLabel("remove from shelf","책 빼기 선택",
+                    AppFonts.typewriter(15),new Color(0x5A5048),false,()->{
                 if(selectedBook!=null)onRemove.accept(selectedBook);
             });
-            remove.setFont(AppFonts.typewriter(15));remove.setForeground(new Color(0x5A5048));
+            int width=remove.getFontMetrics(remove.getFont()).stringWidth(remove.getText())+1;
+            remove.setBounds(PAPER_BOUNDS.x+(PAPER_BOUNDS.width-width)/2,471,width,24);
             add(remove);
         }
 
