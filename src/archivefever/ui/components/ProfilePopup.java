@@ -14,7 +14,7 @@ import javax.swing.filechooser.FileNameExtensionFilter;
 public final class ProfilePopup extends PaperPopup {
     private final Path file=Path.of(System.getProperty("user.home"),".archivefever","profile.png");
     private final Consumer<BufferedImage> onSave;
-    private final JLabel nameLabel;
+    private final JLabel nameLabel, handleLabel;
     private BufferedImage saved;
     private final BufferedImage original=AppTheme.image("images/menu/id-card.png").getSubimage(78,50,564,631);
 
@@ -38,9 +38,12 @@ public final class ProfilePopup extends PaperPopup {
         edit.setFont(AppFonts.typewriter(15));
         edit.setForeground(new Color(0x0099ff));
         for(int y:new int[]{444,492,540})separator(y,false);
-        nameLabel=label("NAME:",66,461,260,26,15,false);
+        label("NAME:",66,461,49,26,15,false);
+        nameLabel=label("",115,461,231,26,15,false);
         nameLabel.getAccessibleContext().setAccessibleName("로그인한 사용자");
-        label("ID:    @sujin",66,509,260,26,15,false);
+        label("ID:",66,509,49,26,15,false);
+        handleLabel=label("",115,509,231,26,15,false);
+        handleLabel.getAccessibleContext().setAccessibleName("내 아이디");
         paperAction("logout","로그아웃",166,602,84,35,logout);
         if(Files.isRegularFile(file)){
             try{saved=ImageIO.read(file.toFile());}
@@ -50,7 +53,15 @@ public final class ProfilePopup extends PaperPopup {
     }
 
     public void setUser(String name){
-        nameLabel.setText(name==null || name.isBlank() ? "NAME:" : "NAME:  "+name);
+        setUser(name,"");
+    }
+
+    public void setUser(String name,String handle){
+        String shown=name==null?"":name;
+        boolean korean=shown.codePoints().anyMatch(c->Character.UnicodeScript.of(c)==Character.UnicodeScript.HANGUL);
+        nameLabel.setFont(korean?AppFonts.body(15):AppFonts.typewriter(15));
+        nameLabel.setText(shown);
+        handleLabel.setText(handle==null?"":handle);
     }
 
     private void choose(){

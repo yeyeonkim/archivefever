@@ -36,6 +36,8 @@ public final class ReadingText extends JPanel {
     private String placeholder="";
     /** How far the text is scrolled up, and where its last line or memo ends, in design pixels. */
     private float scroll,contentBottom;
+    /** Told which sentence was pressed while no tool was in hand; null when nobody wants to know. */
+    private java.util.function.IntConsumer sentenceAction;
 
     public ReadingText(ReadingDocument document) {this(document,List.of(),"");}
 
@@ -118,7 +120,19 @@ public final class ReadingText extends JPanel {
         menu.add(edit);menu.add(delete);
         menu.show(event.getComponent(),event.getX(),event.getY());
     }
+    /** Says why, when the document takes no more marks, and tells the caller to leave it at that. */
+    private boolean closed(){
+        String why=document.closed();
+        if(why==null)return false;
+        status=why;repaint();
+        return true;
+    }
+    /** Has a press on a sentence, made with no tool in hand, reported: the way to the sentence itself, to correct or delete it. */
+    public void setSentenceAction(java.util.function.IntConsumer action){sentenceAction=action;}
+    /** Shows a line of news about the page where its own notices go, such as that a correction did not get through. */
+    public void showNotice(String message){status=message==null?"":message;repaint();}
     public void deleteMemo(int sentence){
+        if(closed())return;
         try{
             document.deleteMemo(sentence);drafts.remove(sentence);
             if(editing==sentence){editing=-1;editor.setVisible(false);}
@@ -167,14 +181,21 @@ public final class ReadingText extends JPanel {
         }
         return result;
     }
+    /** Top of the line a row was laid out on; the reverse of how {@link #wrap} places a baseline. */
+    private float lineTop(Row row){
+        return row.baseline-row.layout.getAscent()-(lineHeight()-row.layout.getAscent()-row.layout.getDescent())/2;
+    }
     private void refresh(){revalidate();doLayout();repaint();}
     private void stash(){if(editing>=0)drafts.put(editing,editor.getText());}
     private void edit(int sentence){
+        if(closed())return;
         stash();editing=sentence;
         editor.setText(drafts.getOrDefault(sentence,document.mark(sentence).note()));
         editor.setVisible(true);refresh();editor.requestFocusInWindow();
     }
     private void apply(int sentence){
+        if(tool==Tool.NONE){if(sentenceAction!=null)sentenceAction.accept(sentence);return;}
+        if(closed())return;
         try{
             switch(tool){
                 case PENCIL->document.underline(sentence);
@@ -194,7 +215,8 @@ public final class ReadingText extends JPanel {
     }
     @Override public void doLayout(){
         rows.clear();rows.addAll(wrap(document.text(),font(),327,0));
-        paragraphBottom=rows.size()*lineHeight();
+        // Where the last line ends, not the number of lines: a blank line between passages takes room too.
+        paragraphBottom=rows.isEmpty()?0:lineTop(rows.get(rows.size()-1))+lineHeight();
         memos.clear();commentRows.clear();nameLengths.clear();float y=paragraphBottom+15;
         editor.setFont(font().deriveFont((float)(font().getSize2D()*scale)));
         for(String comment:comments){
@@ -275,7 +297,9 @@ public final class ReadingText extends JPanel {
         }
         if(!status.isEmpty()){
             g.setColor(new Color(0x9A2929));g.setFont(AppFonts.body(11));
-            g.drawString(status,0,scroll+Math.min((float)(getHeight()/scale)-8,paragraphBottom-scroll+130));
+            // Below the memos, when there are that many, and never off the bottom of the page.
+            float below=Math.max(paragraphBottom+130,memos.isEmpty() && commentRows.isEmpty()?0:contentBottom+lineHeight());
+            g.drawString(status,0,Math.min(scroll+(float)(getHeight()/scale)-8,below));
         }
         g.dispose();
     }

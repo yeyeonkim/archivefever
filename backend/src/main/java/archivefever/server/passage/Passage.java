@@ -49,6 +49,14 @@ class Passage {
 		return id;
 	}
 
+	String userId() {
+		return userId;
+	}
+
+	String isbn13() {
+		return isbn13;
+	}
+
 	Integer page() {
 		return page;
 	}
@@ -59,6 +67,12 @@ class Passage {
 
 	Instant createdAt() {
 		return createdAt;
+	}
+
+	/** The reader has corrected the passage; when it was collected stays as it was. */
+	void rewrite(Integer page, String text) {
+		this.page = page;
+		this.text = text;
 	}
 
 }
