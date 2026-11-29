@@ -314,9 +314,11 @@ public final class LibraryController {
         sentences.setSaveAvailable(true,PICK_HINT);
     }
     public void scanStarted(){scanStarted(false);}
-    public void scanStarted(boolean upload) {
+    public boolean usesDesktopCamera(){return host instanceof archivefever.host.DesktopHost;}
+    public void scanStarted(boolean upload){scanStarted(upload,null);}
+    public void scanStarted(boolean upload,byte[] webcamPhoto) {
         // Take the picture at the moment of the press; it is uploaded once the scan exists.
-        if(!upload)host.capturePhoto();
+        if(!upload && webcamPhoto==null)host.capturePhoto();
         dropScan();
         int scan=scanGeneration;
         result.showMessage("opening camera...");
@@ -327,7 +329,11 @@ public final class LibraryController {
                 return;
             }
             scanId=created.id();failures=0;
-            if(upload)host.uploadBook(created.id());else host.startScan(created.id());
+            if(webcamPhoto!=null){
+                background(()->api.uploadPhoto(created.id(),"webcam.jpg",webcamPhoto),photo->{},error->{
+                    if(scan==scanGeneration){dropScan();result.showMessage("photo upload failed");}
+                });
+            }else if(upload)host.uploadBook(created.id());else host.startScan(created.id());
             result.showMessage("waiting for photo...");
             poll.start();
         },error->{if(scan==scanGeneration)result.showMessage("request failed");});

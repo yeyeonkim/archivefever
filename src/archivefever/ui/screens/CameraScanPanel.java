@@ -16,12 +16,14 @@ public class CameraScanPanel extends JPanel {
     public static final int DISPLAY_CORNER=8;
     private final BufferedImage wallpaper=AppTheme.image("images/addbook/wallpaper.png");
     private final BufferedImage camera=AppTheme.image("images/addbook/camera-frame.png");
-    private final JLabel title=new JLabel("",SwingConstants.CENTER);
     private final JButton primaryAction;
 
     protected CameraScanPanel(String heading,String accessibleName,Runnable onScan){
+        addHierarchyListener(event->{
+            if((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED)!=0)syncCamera();
+        });
         setLayout(null);setBackground(Color.BLACK);
-        title.setText(heading);
+        JLabel title=new JLabel(heading,SwingConstants.CENTER);
         title.setBounds(20,25,372,45);title.setFont(AppFonts.heading(36));title.setForeground(AppColors.BROWN);add(title);
         JButton scan=textAction("scan.",accessibleName,onScan);
         primaryAction=scan;add(scan);layoutActions();
@@ -47,8 +49,28 @@ public class CameraScanPanel extends JPanel {
         button.setContentAreaFilled(false);button.setFocusPainted(false);
         button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         button.getAccessibleContext().setAccessibleName(accessibleName);
-        button.addActionListener(e->action.run());
+        button.addActionListener(ignored->action.run());
         return button;
+    }
+    private archivefever.host.DesktopWebcam webcam;
+    private boolean cameraEnabled;
+    private final Timer refresh=new Timer(100,ignored->repaint());
+    public void setPreviewEnabled(boolean enabled){
+        cameraEnabled=enabled;
+        syncCamera();
+    }
+    private void syncCamera(){
+        if(cameraEnabled && isShowing() && uploaded==null){
+            if(webcam==null){webcam=new archivefever.host.DesktopWebcam();refresh.start();}
+        }else if(webcam!=null){
+            refresh.stop();webcam.close();webcam=null;paintedFrame=null;
+        }
+    }
+    private archivefever.host.DesktopWebcam.Frame paintedFrame;
+    public byte[] snapshot(){
+        if(paintedFrame!=null && webcam!=null && webcam.latest()!=null)return paintedFrame.jpeg();
+        JOptionPane.showMessageDialog(this,webcam==null?"카메라 미리보기를 확인해 주세요.":webcam.status());
+        return null;
     }
     private JButton upload;
     private BufferedImage uploaded;
@@ -80,7 +102,14 @@ public class CameraScanPanel extends JPanel {
     private java.nio.file.Path photoPath;
     protected java.nio.file.Path selectedPhotoPath(){return photoPath;}
     public BufferedImage selectedPhoto(){return uploaded;}
-    public void clearPhoto(){uploaded=null;photoPath=null;repaint();}
+    public void clearPhoto(){uploaded=null;photoPath=null;syncCamera();repaint();}
+    public boolean displayCapture(byte[] jpeg){
+        try{
+            var image=javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(jpeg));
+            if(image==null)throw new java.io.IOException();
+            uploaded=image;photoPath=null;syncCamera();repaint();return true;
+        }catch(java.io.IOException ex){JOptionPane.showMessageDialog(this,"촬영한 사진을 읽지 못했어요.");return false;}
+    }
     public boolean choosePhoto(){
         JFileChooser picker=new JFileChooser();
         picker.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("사진 (JPEG, PNG)", "jpg","jpeg","png"));
@@ -88,7 +117,7 @@ public class CameraScanPanel extends JPanel {
         try{
             BufferedImage image=javax.imageio.ImageIO.read(picker.getSelectedFile());
             if(image==null)throw new java.io.IOException();
-            uploaded=image;
+            uploaded=image;syncCamera();
             photoPath=picker.getSelectedFile().toPath().toAbsolutePath();
             repaint();
             return true;
@@ -115,6 +144,17 @@ public class CameraScanPanel extends JPanel {
         // Blank camera preview instead of the reference design's example book photo.
         g.setColor(Color.BLACK);g.fillRect(29,138,347,501);
         g.drawImage(camera,-197,80,806,650,null);
+        if(webcam!=null && uploaded==null){
+            paintedFrame=webcam.latest();
+            if(paintedFrame!=null){
+                g.clip(new java.awt.geom.RoundRectangle2D.Double(DISPLAY.x,DISPLAY.y,DISPLAY.width,DISPLAY.height,16,16));
+                g.drawImage(paintedFrame.image(),DISPLAY.x,DISPLAY.y,DISPLAY.width,DISPLAY.height,null);
+            }else{
+                g.setColor(Color.WHITE);g.setFont(AppFonts.body(13));
+                String status=webcam.status();
+                g.drawString(status,DISPLAY.x+(DISPLAY.width-g.getFontMetrics().stringWidth(status))/2,DISPLAY.y+DISPLAY.height/2);
+            }
+        }
         if(uploaded!=null){
             g.clip(new java.awt.geom.RoundRectangle2D.Double(DISPLAY.x,DISPLAY.y,DISPLAY.width,DISPLAY.height,16,16));
             Rectangle bounds=photoBounds();

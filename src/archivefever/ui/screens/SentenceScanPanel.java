@@ -21,7 +21,8 @@ public final class SentenceScanPanel extends CameraScanPanel {
     private final JLabel progress=new JLabel("글자를 읽는 중…",SwingConstants.CENTER);
     public boolean hasRecognizedText(){return !lines.isEmpty();}
 
-    public void recognizePhoto(){
+    public void recognizePhoto(){recognizePhoto(null);}
+    public void recognizePhoto(byte[] capture){
         var image=selectedPhoto();
         var path=selectedPhotoPath();
         showCaptured();
@@ -30,6 +31,13 @@ public final class SentenceScanPanel extends CameraScanPanel {
         setSaveAvailable(false,"글자를 읽고 있어요");
         new SwingWorker<List<Line>,Void>(){
             protected List<Line> doInBackground() throws Exception {
+                if(capture!=null){
+                    var temp=java.nio.file.Files.createTempFile("archivefever-page-", ".jpg");
+                    try{
+                        java.nio.file.Files.write(temp,capture);
+                        return archivefever.host.DesktopPageOcr.read(temp,image.getWidth(),image.getHeight());
+                    }finally{java.nio.file.Files.deleteIfExists(temp);}
+                }
                 return archivefever.host.DesktopPageOcr.read(path,image.getWidth(),image.getHeight());
             }
             protected void done(){
