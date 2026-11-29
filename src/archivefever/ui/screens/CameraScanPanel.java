@@ -24,7 +24,7 @@ public class CameraScanPanel extends JPanel {
         title.setText(heading);
         title.setBounds(20,25,372,45);title.setFont(AppFonts.heading(36));title.setForeground(AppColors.BROWN);add(title);
         JButton scan=textAction("scan.",accessibleName,onScan);
-        primaryAction=scan;scan.setBounds(150,716,96,48);add(scan);
+        primaryAction=scan;add(scan);layoutActions();
     }
     /** An underlined word under the camera that does something when pressed, as "scan." does. */
     protected static JButton textAction(String text,String accessibleName,Runnable action){
@@ -50,19 +50,77 @@ public class CameraScanPanel extends JPanel {
         button.addActionListener(e->action.run());
         return button;
     }
+    private JButton upload;
+    private BufferedImage uploaded;
+    public void addUploadAction(Runnable action){
+        upload=textAction("upload.","이미지 업로드",action);
+        upload.setFont(primaryAction.getFont());
+        add(upload);
+        layoutActions();
+    }
+    public void showUpload(boolean visible){
+        if(upload!=null)upload.setVisible(visible);
+        layoutActions();
+    }
+
+    private void layoutActions(){
+        int primaryWidth=actionWidth(primaryAction);
+        boolean paired=upload!=null && upload.isVisible();
+        int uploadWidth=paired?actionWidth(upload):0;
+        int gap=12;
+        int totalWidth=primaryWidth+(paired?gap+uploadWidth:0);
+        int x=(AppTheme.WIDTH-totalWidth)/2;
+        primaryAction.setBounds(x,716,primaryWidth,48);
+        if(paired)upload.setBounds(x+primaryWidth+gap,716,uploadWidth,48);
+    }
+
+    private static int actionWidth(JButton action){
+        return action.getFontMetrics(action.getFont()).stringWidth(action.getText())+16;
+    }
+    private java.nio.file.Path photoPath;
+    protected java.nio.file.Path selectedPhotoPath(){return photoPath;}
+    public BufferedImage selectedPhoto(){return uploaded;}
+    public void clearPhoto(){uploaded=null;photoPath=null;repaint();}
+    public boolean choosePhoto(){
+        JFileChooser picker=new JFileChooser();
+        picker.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("사진 (JPEG, PNG)", "jpg","jpeg","png"));
+        if(picker.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION)return false;
+        try{
+            BufferedImage image=javax.imageio.ImageIO.read(picker.getSelectedFile());
+            if(image==null)throw new java.io.IOException();
+            uploaded=image;
+            photoPath=picker.getSelectedFile().toPath().toAbsolutePath();
+            repaint();
+            return true;
+        }catch(java.io.IOException e){
+            JOptionPane.showMessageDialog(this,"사진을 열 수 없어요.");
+            return false;
+        }
+    }
     protected void setHeading(String heading,Color color){title.setText(heading);title.setForeground(color);}
     protected void configureAction(String text,String name,Font font,boolean enabled){
         primaryAction.setText(text);primaryAction.setFont(font);primaryAction.setEnabled(enabled);
         primaryAction.getAccessibleContext().setAccessibleName(name);
+        layoutActions();
     }
-    protected void setActionBounds(int x,int y,int width,int height){primaryAction.setBounds(x,y,width,height);}
     protected void setActionHint(String hint){primaryAction.setToolTipText(hint);}
+    protected Rectangle photoBounds(){
+        double scale=Math.min((double)DISPLAY.width/uploaded.getWidth(),(double)DISPLAY.height/uploaded.getHeight());
+        int width=(int)Math.round(uploaded.getWidth()*scale), height=(int)Math.round(uploaded.getHeight()*scale);
+        return new Rectangle(DISPLAY.x+(DISPLAY.width-width)/2,DISPLAY.y+(DISPLAY.height-height)/2,width,height);
+    }
     @Override protected void paintComponent(Graphics graphics){
         super.paintComponent(graphics);Graphics2D g=(Graphics2D)graphics.create();
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_BICUBIC);
         SceneImages.cover(g,wallpaper,-175,-108,736,1308);
         // Blank camera preview instead of the reference design's example book photo.
         g.setColor(Color.BLACK);g.fillRect(29,138,347,501);
-        g.drawImage(camera,-197,80,806,650,null);g.dispose();
+        g.drawImage(camera,-197,80,806,650,null);
+        if(uploaded!=null){
+            g.clip(new java.awt.geom.RoundRectangle2D.Double(DISPLAY.x,DISPLAY.y,DISPLAY.width,DISPLAY.height,16,16));
+            Rectangle bounds=photoBounds();
+            g.drawImage(uploaded,bounds.x,bounds.y,bounds.width,bounds.height,null);
+        }
+        g.dispose();
     }
 }

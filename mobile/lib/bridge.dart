@@ -20,7 +20,7 @@ sealed class BridgeMessage {
       case 'scan':
         final id = decoded['scanId'];
         // The id becomes part of a request path, so only plain id characters are accepted.
-        if (id is String && _scanId.hasMatch(id)) return ScanRequest(id);
+        if (id is String && _scanId.hasMatch(id)) return ScanRequest(id, gallery: decoded['gallery'] == true);
         return null;
       case 'camera':
         if (decoded['visible'] == false) return const CameraRequest.hide();
@@ -36,7 +36,7 @@ sealed class BridgeMessage {
       case 'capture':
         return const CaptureRequest();
       case 'capturePage':
-        return const PageCaptureRequest();
+        return PageCaptureRequest(gallery: decoded['gallery'] == true);
       case 'savePassage':
         final request = decoded['request'];
         final isbn13 = decoded['isbn13'];
@@ -81,7 +81,8 @@ sealed class BridgeMessage {
 /// Upload a photo of a book's barcode to this scan: the one just taken on a
 /// [CaptureRequest], or else one the person is asked for.
 class ScanRequest extends BridgeMessage {
-  const ScanRequest(this.scanId);
+  const ScanRequest(this.scanId, {this.gallery = false});
+  final bool gallery;
   final String scanId;
 }
 
@@ -112,7 +113,8 @@ class CaptureRequest extends BridgeMessage {
 
 /// Photograph the book page in the preview now, and let the reader pick lines of its text.
 class PageCaptureRequest extends BridgeMessage {
-  const PageCaptureRequest();
+  const PageCaptureRequest({this.gallery = false});
+  final bool gallery;
 }
 
 /// Save the lines the reader picked on the page photo as a passage of this shelf book.

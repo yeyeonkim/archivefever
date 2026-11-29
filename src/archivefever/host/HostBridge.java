@@ -42,6 +42,8 @@ public interface HostBridge {
      * the outcome is read from the scan on the server.
      */
     void startScan(String scanId);
+    default void uploadBook(String scanId){startScan(scanId);}
+    default void uploadPage(){}
 
     /**
      * Photographs a book page now, if a live preview is showing. The host reads the text

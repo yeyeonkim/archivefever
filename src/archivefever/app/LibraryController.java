@@ -135,6 +135,13 @@ public final class LibraryController {
     }
 
     /** Called when the sentence-capture screen's save button is pressed. */
+    public void saveSelectedText(BookSpine book,String text,Runnable saved,Runnable failed){
+        int generation=++passageGeneration;
+        background(()->api.addPassage(book.id(),null,text),
+                ignored->{if(generation==passageGeneration)saved.run();},
+                error->{if(generation==passageGeneration)failed.run();});
+    }
+
     public void savePassage() {
         BookSpine book=sentences.selectedBook();
         if(book==null)return;
@@ -301,9 +308,15 @@ public final class LibraryController {
     }
 
     /** Called when the confirmation popup has just opened for a new scan. */
-    public void scanStarted() {
+    public boolean hostPicksPage(){return host instanceof archivefever.host.WebHost;}
+    public void uploadPage(){
+        host.uploadPage();
+        sentences.setSaveAvailable(true,PICK_HINT);
+    }
+    public void scanStarted(){scanStarted(false);}
+    public void scanStarted(boolean upload) {
         // Take the picture at the moment of the press; it is uploaded once the scan exists.
-        host.capturePhoto();
+        if(!upload)host.capturePhoto();
         dropScan();
         int scan=scanGeneration;
         result.showMessage("opening camera...");
@@ -314,7 +327,7 @@ public final class LibraryController {
                 return;
             }
             scanId=created.id();failures=0;
-            host.startScan(created.id());
+            if(upload)host.uploadBook(created.id());else host.startScan(created.id());
             result.showMessage("waiting for photo...");
             poll.start();
         },error->{if(scan==scanGeneration)result.showMessage("request failed");});

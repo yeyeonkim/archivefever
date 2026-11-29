@@ -72,6 +72,22 @@ public final class ReadingDocument {
                     Path.of(System.getProperty("user.home"),".archivefever","notes").toString()),name+".properties");
         } catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}
     }
+    public static String collectedText(String bookId) throws IOException {
+        Path marks=localFile(bookId);
+        Path text=marks.resolveSibling(marks.getFileName()+".txt");
+        return Files.exists(text)?Files.readString(text):"";
+    }
+    public static void appendCollected(String bookId,String passage) throws IOException {
+        Path marks=localFile(bookId);
+        Files.createDirectories(marks.getParent());
+        Path target=marks.resolveSibling(marks.getFileName()+".txt");
+        String before=collectedText(bookId);
+        Path tmp=Files.createTempFile(target.getParent(),"passage-", ".tmp");
+        try{
+            Files.writeString(tmp,before.isEmpty()?passage:before+"\n"+passage);
+            Files.move(tmp,target,StandardCopyOption.REPLACE_EXISTING);
+        }finally{Files.deleteIfExists(tmp);}
+    }
     /** Whether this device has a file of marks for the book, from when marks were kept on the device. */
     public static boolean hasLocalMarks(String bookId) {return Files.exists(localFile(bookId));}
     /** Removes this device's file of marks for the book, once what it held is kept elsewhere. */

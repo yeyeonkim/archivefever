@@ -60,8 +60,12 @@ function fromSwing(json) {
     editPassage(message).then((outcome) => window.hostReply(message.request, outcome));
   } else if (window.Bridge && typeof window.Bridge.postMessage === 'function') {
     window.Bridge.postMessage(json);
+  } else if (message.type === 'camera') {
+    placeBrowserPreview(message);
+  } else if (message.type === 'capturePage' && message.gallery) {
+    pickPageInBrowser();
   } else if (message.type === 'scan') {
-    pickPhotoInBrowser(message.scanId);
+    pickPhotoInBrowser(message.scanId, message.gallery);
   } else if (message.type === 'openUrl') {
     window.open(message.url, '_blank', 'noopener');
   } else if (message.type === 'savePassage') {
@@ -192,12 +196,53 @@ async function signOut() {
   location.replace('/');
 }
 
-function pickPhotoInBrowser(scanId) {
+let browserDisplay;
+let pagePreview;
+let previewGeneration = 0;
+
+function placeBrowserPreview(message) {
+  browserDisplay = message.visible ? message : null;
+  if (!message.moved) {
+    previewGeneration++;
+    if (pagePreview) {
+      URL.revokeObjectURL(pagePreview.src);
+      pagePreview.remove();
+      pagePreview = null;
+    }
+  }
+  if (pagePreview && browserDisplay) {
+    Object.assign(pagePreview.style, {
+      left: message.x + 'px', top: message.y + 'px', width: message.width + 'px',
+      height: message.height + 'px', borderRadius: message.radius + 'px'
+    });
+  }
+}
+
+function pickPageInBrowser() {
+  const generation = previewGeneration;
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/*';
+  input.oncancel = () => { if (generation === previewGeneration) window.hostBack(); };
+  input.onchange = () => {
+    if (!browserDisplay || generation !== previewGeneration || !input.files.length) return;
+    pagePreview = document.createElement('img');
+    pagePreview.alt = '선택한 본문 사진';
+    pagePreview.src = URL.createObjectURL(input.files[0]);
+    Object.assign(pagePreview.style, {position: 'fixed', objectFit: 'contain',
+      background: 'black', pointerEvents: 'none', zIndex: '10'});
+    document.body.append(pagePreview);
+    placeBrowserPreview({...browserDisplay, moved: true});
+  };
+  input.click();
+}
+
+function pickPhotoInBrowser(scanId, gallery) {
   const scan = '/api/scans/' + encodeURIComponent(scanId);
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = 'image/*';
-  input.capture = 'environment';
+  if (!gallery) input.capture = 'environment';
   input.addEventListener('change', async () => {
     const photo = input.files[0];
     if (!photo) return;

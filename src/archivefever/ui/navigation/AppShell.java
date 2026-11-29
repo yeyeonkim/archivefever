@@ -83,13 +83,16 @@ public final class AppShell extends JPanel {
             if(loggedIn && currentDestination==Destination.MENU)this.editSound.run();
         });
         content.add(menuPanel,Destination.MENU.name());
-        addBookPanel=new AddBookPanel(this::scanBook,this::openBookSearch);
+        addBookPanel=new AddBookPanel(()->scanBook(false),this::openBookSearch);
+        addBookPanel.addUploadAction(()->scanBook(true));
         content.add(addBookPanel,Destination.ADD_BOOK.name());
         bookSearchPanel=new BookSearchPanel(()->navigate(Destination.ADD_BOOK),this::offerFoundBook,
                 ()->{if(library!=null)library.openCatalogue();});
         bookSearchPanel.setSource(this::searchDemoBooks);
         content.add(bookSearchPanel,"book-search");
         sentenceScanPanel=new SentenceScanPanel(this::captureSentence,this::leaveSentenceScan);
+        sentenceScanPanel.addUploadAction(this::uploadSentence);
+        sentenceScanPanel.setOnSelected(this::saveRecognizedText);
         content.add(sentenceScanPanel,"sentence-scan");
         friendPanel=new FriendPanel(demoSocial,choicePopup,this::showRequestedSwap);
         content.add(friendPanel,Destination.FRIEND.name());
@@ -145,10 +148,35 @@ public final class AppShell extends JPanel {
         sentenceScanPanel.requestFocusInWindow();repaint();
         if(library!=null)library.cameraScreen(true);
     }
+    private void uploadSentence(){
+        if(!loggedIn || sentenceScanPanel.selectedBook()==null || sentenceScanPanel.isCaptured())return;
+        if(library!=null && library.hostPicksPage()){
+            sentenceScanPanel.showCaptured();
+            library.uploadPage();
+        }else if(sentenceScanPanel.choosePhoto()){
+            sentenceScanPanel.recognizePhoto();
+        }
+    }
+    private void saveRecognizedText(String text){
+        BookSpine book=sentenceScanPanel.selectedBook();
+        if(book==null)return;
+        sentenceScanPanel.setSaveAvailable(false,"저장 중이에요");
+        Runnable failed=()->{
+            sentenceScanPanel.setSaveAvailable(true,"다시 저장하세요");
+            JOptionPane.showMessageDialog(this,"문장을 저장하지 못했어요.");
+        };
+        if(library!=null){library.saveSelectedText(book,text,()->showCollected(book),failed);return;}
+        try{archivefever.model.ReadingDocument.appendCollected(book.id(),text);showCollected(book);}
+        catch(java.io.IOException e){failed.run();}
+    }
     private void captureSentence(){
         if(!loggedIn || sentenceScanPanel.selectedBook()==null)return;
         // The same button: "scan." photographs the page, then as "save." it saves the picked lines.
-        if(sentenceScanPanel.isCaptured()){if(library!=null)library.savePassage();return;}
+        if(sentenceScanPanel.isCaptured()){
+            if(sentenceScanPanel.hasRecognizedText())sentenceScanPanel.reviewRecognizedText();
+            else if(library!=null)library.savePassage();
+            return;
+        }
         shutterSound.run();sentenceScanPanel.showCaptured();repaint();
         if(library!=null)library.pageCaptured();
     }
@@ -162,16 +190,22 @@ public final class AppShell extends JPanel {
     /** A collected passage has been saved: the book's reading page shows it among the others. */
     private void showCollected(BookSpine book){navigate(Destination.ARCHIVE);openReading(book);}
 
-    private void scanBook(){
+    private void scanBook(boolean upload){
         if(!loggedIn || currentDestination!=Destination.ADD_BOOK || scanPopup.isVisible())return;
+        if(upload && library==null){
+            if(addBookPanel.choosePhoto())
+                JOptionPane.showMessageDialog(this,"사진을 선택했어요. 도서를 찾으려면 서버 연결이 필요해요.");
+            return;
+        }
         scanPopup.resetResult();addBookPanel.setReviewing(true);
-        shutterSound.run();scanPopup.setVisible(true);scanPopup.requestFocusInWindow();repaint();
-        if(library!=null)library.scanStarted();
+        if(!upload)shutterSound.run();
+        scanPopup.setVisible(true);scanPopup.requestFocusInWindow();repaint();
+        if(library!=null)library.scanStarted(upload);
     }
     private void dismissScanConfirmation(){
         if(library!=null)library.cancel();
         boolean reviewing=scanPopup.isVisible();
-        scanPopup.setVisible(false);addBookPanel.setReviewing(false);repaint();
+        scanPopup.setVisible(false);addBookPanel.setReviewing(false);addBookPanel.clearPhoto();repaint();
         // Back from reviewing a scan to the camera screen: the live preview returns. The search has no camera.
         if(reviewing && library!=null && currentDestination==Destination.ADD_BOOK && !bookSearching)library.cameraScreen(true);
     }
@@ -362,7 +396,16 @@ public final class AppShell extends JPanel {
     }
 
     private void openReading(BookSpine book) {
-        if(library==null){showReading(new ReadingPanel(book,this::returnToArchive));return;}
+        if(library==null){
+            try{
+                String text=archivefever.model.ReadingDocument.collectedText(book.id());
+                if(!text.isEmpty()){
+                    showReading(new ReadingPanel(book.id()+":collected",book.title(),"",text,java.util.List.of(),"",this::returnToArchive));
+                    return;
+                }
+            }catch(java.io.IOException e){JOptionPane.showMessageDialog(this,"저장한 문장을 읽지 못했어요.");}
+            showReading(new ReadingPanel(book,this::returnToArchive));return;
+        }
         // Connected: the page shows the passages the reader has collected from this book.
         readingRequest=book;
         library.loadReading(book,reading->{
