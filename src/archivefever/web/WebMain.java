@@ -57,6 +57,8 @@ public final class WebMain {
             app.setEmbedded(true);
             Backend.attachWeb(app);
             ScaledAppView view=new ScaledAppView(app,1);
+            // The stage below has a buffer of its own; one more copy per frame would only slow the phone.
+            view.setPaintsThroughPicture(false);
             JPanel stage=new JPanel(null) {
                 @Override public void doLayout() {
                     double scale=Math.min(1,Math.min((double)getWidth()/AppTheme.WIDTH,(double)getHeight()/AppTheme.HEIGHT));

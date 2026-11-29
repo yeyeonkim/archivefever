@@ -4,6 +4,8 @@ import archivefever.ui.theme.AppTheme;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.*;
+import java.awt.geom.AffineTransform;
+import java.awt.image.BufferedImage;
 
 /** Keeps the design canvas intact while scaling both rendering and mouse input. */
 public final class ScaledAppView extends JPanel {
@@ -13,6 +15,10 @@ public final class ScaledAppView extends JPanel {
     private Component hovered;
     private Component pressed;
     private Component clickTarget;
+    /** Whether the app is drawn through a picture of the view's own; see {@link #paintChildren}. */
+    private boolean throughPicture = true;
+    /** What the app was last drawn into, kept: it is the view's size at the display's resolution. */
+    private BufferedImage canvas;
 
     public ScaledAppView(JComponent app, double scale) {
         this.app = app;
@@ -80,12 +86,55 @@ public final class ScaledAppView extends JPanel {
         input.setBounds(0,0,getWidth(),getHeight());
     }
 
+    /**
+     * Whether to draw the app through a picture of the view's own (the default) or straight
+     * onto what the view is painted on. The browser page paints its stage through a buffer
+     * of its own already, and there one more copy of the screen per frame is not free.
+     */
+    public void setPaintsThroughPicture(boolean throughPicture) {
+        this.throughPicture = throughPicture;
+        canvas = null;
+        repaint();
+    }
+
+    /**
+     * Draws the app shrunk. On the desktop it is drawn into a picture of the view's own, at
+     * the display's resolution, which is then put on the window in one piece. Drawn straight
+     * onto the window, parts of the app came out unshrunk, over the top of the screen, with
+     * Windows display scaling at 125%: Swing double-buffers some components by itself and
+     * copies their pixels to the window as if nothing were scaled.
+     */
     @Override protected void paintChildren(Graphics graphics) {
-        Graphics2D g = (Graphics2D)graphics.create();
+        if (!throughPicture) {
+            Graphics2D g = (Graphics2D)graphics.create();
+            g.scale(scale,scale);
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            app.paint(g);
+            g.dispose();
+            return;
+        }
+        AffineTransform display = ((Graphics2D)graphics).getTransform();
+        double sx = display.getScaleX(), sy = display.getScaleY();
+        int width = Math.max(1,(int)Math.ceil(getWidth()*sx)), height = Math.max(1,(int)Math.ceil(getHeight()*sy));
+        if (canvas == null || canvas.getWidth() != width || canvas.getHeight() != height)
+            canvas = new BufferedImage(width,height,BufferedImage.TYPE_INT_ARGB_PRE);
+        Rectangle clip = graphics.getClipBounds();
+        if (clip == null) clip = new Rectangle(0,0,getWidth(),getHeight());
+        Graphics2D g = canvas.createGraphics();
+        g.scale(sx,sy);
+        g.clip(clip);
+        g.setComposite(AlphaComposite.Clear);
+        g.fill(clip);
+        g.setComposite(AlphaComposite.SrcOver);
         g.scale(scale,scale);
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_BICUBIC);
         app.paint(g);
         g.dispose();
+        Graphics2D out = (Graphics2D)graphics.create();
+        // Pixel for pixel: the picture is already at the display's resolution.
+        out.scale(1/sx,1/sy);
+        out.drawImage(canvas,0,0,null);
+        out.dispose();
     }
 
     // Descendant animations must repaint through the scaled coordinate system.
