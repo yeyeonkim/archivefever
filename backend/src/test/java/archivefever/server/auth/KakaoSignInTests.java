@@ -193,6 +193,87 @@ class KakaoSignInTests {
 		assertThat(asked).hasSize(1);
 	}
 
+	@Test
+	void aDesktopSignInEndsAtTheAppWithAGrantForOneSession() throws Exception {
+		HttpResponse<String> start = get("/auth/kakao/login?desktop=54321&nonce=" + NONCE, null);
+		assertThat(start.statusCode()).isEqualTo(302);
+		assertThat(query(URI.create(start.headers().firstValue("Location").orElseThrow())))
+				.containsEntry("redirect_uri", "http://localhost:" + port + "/auth/kakao/callback");
+		String stateCookie = cookie(start, "AF_KAKAO_STATE");
+		String desktopCookie = cookie(start, "AF_KAKAO_DESKTOP");
+
+		HttpResponse<String> back = get("/auth/kakao/callback?code=good-code&state=" + stateCookie.substring(15),
+				stateCookie + "; " + desktopCookie);
+
+		// The browser goes back to the app on its own computer, and is not signed in itself.
+		assertThat(back.statusCode()).isEqualTo(302);
+		URI toApp = URI.create(back.headers().firstValue("Location").orElseThrow());
+		assertThat(toApp.getScheme() + "://" + toApp.getHost() + ":" + toApp.getPort() + toApp.getPath())
+				.isEqualTo("http://127.0.0.1:54321/signed-in");
+		Map<String, String> answer = query(toApp);
+		assertThat(answer).containsEntry("nonce", NONCE).containsKey("grant").doesNotContainKey("error");
+		assertThat(back.headers().allValues("Set-Cookie")).noneMatch(value -> value.startsWith("AF_SESSION="))
+				.anyMatch(value -> value.startsWith("AF_KAKAO_DESKTOP=;"));
+
+		HttpResponse<String> claimed = post("/api/auth/desktop", "{\"grant\":\"" + answer.get("grant") + "\"}");
+		assertThat(claimed.statusCode()).isEqualTo(200);
+		assertThat(claimed.body()).contains("\"id\":\"kakao4242\"").contains("\"nickname\":\"미나\"");
+		assertThat(get("/api/me", cookie(claimed, "AF_SESSION")).body()).contains("\"id\":\"kakao4242\"");
+
+		// A grant is good once.
+		HttpResponse<String> again = post("/api/auth/desktop", "{\"grant\":\"" + answer.get("grant") + "\"}");
+		assertThat(again.statusCode()).isEqualTo(400);
+		assertThat(again.body()).contains("GRANT_INVALID");
+		assertThat(again.headers().allValues("Set-Cookie")).noneMatch(value -> value.startsWith("AF_SESSION="));
+	}
+
+	@Test
+	void aDesktopSignInThatDoesNotWorkTellsTheAppSo() throws Exception {
+		HttpResponse<String> start = get("/auth/kakao/login?desktop=54321&nonce=" + NONCE, null);
+		String cookies = cookie(start, "AF_KAKAO_STATE") + "; " + cookie(start, "AF_KAKAO_DESKTOP");
+		String state = cookie(start, "AF_KAKAO_STATE").substring(15);
+
+		for (String attempt : List.of("/auth/kakao/callback?code=used-up&state=" + state,   // Kakao refuses the code
+				"/auth/kakao/callback?error=access_denied&state=" + state)) {                   // declined at Kakao
+			HttpResponse<String> back = get(attempt, cookies);
+			URI toApp = URI.create(back.headers().firstValue("Location").orElseThrow());
+			assertThat(toApp.getHost() + ":" + toApp.getPort()).as(attempt).isEqualTo("127.0.0.1:54321");
+			assertThat(query(toApp)).as(attempt).containsEntry("error", "failed").containsEntry("nonce", NONCE)
+					.doesNotContainKey("grant");
+		}
+	}
+
+	@Test
+	void aSignInInTheBrowserForgetsADesktopSignInLeftUnfinished() throws Exception {
+		get("/auth/kakao/login?desktop=54321&nonce=" + NONCE, null);
+
+		HttpResponse<String> start = get("/auth/kakao/login", null);
+
+		assertThat(start.headers().allValues("Set-Cookie"))
+				.anyMatch(value -> value.startsWith("AF_KAKAO_DESKTOP=;") && value.contains("Max-Age=0"));
+		// And with no desktop cookie the answer from Kakao signs the browser in, as before.
+		HttpResponse<String> back = get("/auth/kakao/callback?code=good-code&state=" + cookie(start, "AF_KAKAO_STATE").substring(15),
+				cookie(start, "AF_KAKAO_STATE"));
+		assertThat(back.headers().firstValue("Location")).hasValue("/");
+		assertThat(back.headers().allValues("Set-Cookie")).anyMatch(value -> value.startsWith("AF_SESSION="));
+	}
+
+	@Test
+	void aDesktopSignInNeedsAPortAnAppMayListenOnAndItsNonce() throws Exception {
+		for (String start : List.of("desktop=80&nonce=" + NONCE, "desktop=70000&nonce=" + NONCE, "desktop=abc&nonce=" + NONCE,
+				"desktop=54321", "desktop=54321&nonce=short", "desktop=54321&nonce=" + NONCE + "%20x")) {
+			assertThat(get("/auth/kakao/login?" + start, null).statusCode()).as(start).isEqualTo(400);
+		}
+		// A made-up grant is nobody's.
+		HttpResponse<String> forged = post("/api/auth/desktop", "{\"grant\":\"made-up\"}");
+		assertThat(forged.statusCode()).isEqualTo(400);
+		assertThat(post("/api/auth/desktop", "{}").statusCode()).isEqualTo(400);
+		assertThat(asked).isEmpty();
+	}
+
+	/** The desktop app's word for its sign-in attempt. */
+	private static final String NONCE = "nonce-of-the-app-1234";
+
 	/** Goes through the whole round trip and returns the session cookie. */
 	private String signIn() throws Exception {
 		HttpResponse<String> start = get("/auth/kakao/login", null);
@@ -211,6 +292,11 @@ class KakaoSignInTests {
 			request.header("Cookie", cookie);
 		}
 		return browser.send(request.build(), HttpResponse.BodyHandlers.ofString());
+	}
+
+	private HttpResponse<String> post(String path, String json) throws Exception {
+		return browser.send(HttpRequest.newBuilder(uri(path)).header("Content-Type", "application/json")
+				.POST(HttpRequest.BodyPublishers.ofString(json)).build(), HttpResponse.BodyHandlers.ofString());
 	}
 
 	/** The "name=value" part of the cookie the response sets. */
