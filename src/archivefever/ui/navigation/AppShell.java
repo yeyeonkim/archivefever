@@ -197,7 +197,7 @@ public final class AppShell extends JPanel {
                 JOptionPane.showMessageDialog(this,"사진을 선택했어요. 도서를 찾으려면 서버 연결이 필요해요.");
             return;
         }
-        scanPopup.resetResult();addBookPanel.setReviewing(true);
+        scanPopup.resetResult();
         if(!upload)shutterSound.run();
         scanPopup.setVisible(true);scanPopup.requestFocusInWindow();repaint();
         if(library!=null)library.scanStarted(upload);
@@ -205,7 +205,7 @@ public final class AppShell extends JPanel {
     private void dismissScanConfirmation(){
         if(library!=null)library.cancel();
         boolean reviewing=scanPopup.isVisible();
-        scanPopup.setVisible(false);addBookPanel.setReviewing(false);addBookPanel.clearPhoto();repaint();
+        scanPopup.setVisible(false);addBookPanel.clearPhoto();repaint();
         // Back from reviewing a scan to the camera screen: the live preview returns. The search has no camera.
         if(reviewing && library!=null && currentDestination==Destination.ADD_BOOK && !bookSearching)library.cameraScreen(true);
     }

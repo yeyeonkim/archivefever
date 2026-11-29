@@ -97,7 +97,6 @@ public class CameraScanPanel extends JPanel {
             return false;
         }
     }
-    protected void setHeading(String heading,Color color){title.setText(heading);title.setForeground(color);}
     protected void configureAction(String text,String name,Font font,boolean enabled){
         primaryAction.setText(text);primaryAction.setFont(font);primaryAction.setEnabled(enabled);
         primaryAction.getAccessibleContext().setAccessibleName(name);
