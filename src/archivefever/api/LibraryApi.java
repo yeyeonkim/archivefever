@@ -47,16 +47,42 @@ public final class LibraryApi {
      */
     public record User(String id,String nickname,String handle) {}
 
+    /**
+     * The ways the server lets people sign in.
+     * @param byName signing in by name alone, which a server without a Kakao key allows
+     */
+    public record SignInOptions(boolean kakao,boolean byName) {}
+
     private final ApiClient client;
 
     public LibraryApi(ApiClient client) {this.client=client;}
 
-    /**
-     * Signs in by name alone, which the server allows while it has no Kakao key. Kakao
-     * sign-in needs a browser and is done by the web page, not from here.
-     */
+    public SignInOptions signInOptions() throws IOException {
+        Object options=client.get("/api/auth/options");
+        return new SignInOptions(Boolean.TRUE.equals(Json.field(options,"kakao")),
+                Boolean.TRUE.equals(Json.field(options,"development")));
+    }
+
+    /** Signs in by name alone, which the server allows while it has no Kakao key. */
     public User signInByName(String name) throws IOException {
-        Object user=client.post("/api/auth/dev","{\"name\":"+Json.quote(name)+"}");
+        return user(client.post("/api/auth/dev","{\"name\":"+Json.quote(name)+"}"));
+    }
+
+    /**
+     * Where a browser starts a Kakao sign-in for the desktop app: when it is done the
+     * browser is sent to http://127.0.0.1:port/signed-in with a grant and the nonce.
+     * @param nonce the app's random word for this attempt, 16 to 64 letters, digits, "-" or "_"
+     */
+    public String kakaoSignInForDesktop(int port,String nonce) {
+        return client.address("/auth/kakao/login?desktop="+port+"&nonce="+nonce);
+    }
+
+    /** Trades the grant a Kakao sign-in in the browser ended with for this app's own session. */
+    public User claimDesktopSignIn(String grant) throws IOException {
+        return user(client.post("/api/auth/desktop","{\"grant\":"+Json.quote(grant)+"}"));
+    }
+
+    private static User user(Object user) {
         return new User(Json.string(user,"id"),Json.string(user,"nickname"),Json.string(user,"handle"));
     }
 

@@ -43,6 +43,9 @@ public final class ApiClient {
         this.base=base.endsWith("/")?base.substring(0,base.length()-1):base;
     }
 
+    /** The full address of a path on the server, for handing to a browser. */
+    public String address(String path) {return base+path;}
+
     public Object get(String path) throws IOException {
         return Json.parse(text(read(open(path,"GET"))));
     }
@@ -145,8 +148,9 @@ public final class ApiClient {
 
     /** Signing in sets the session cookie and signing out clears it. */
     private void rememberSession(HttpURLConnection connection) {
-        java.util.List<String> cookies=connection.getHeaderFields().get("Set-Cookie");
-        if(cookies==null)return;
+        java.util.List<String> cookies=new java.util.ArrayList<>();
+        // Header names are not case-sensitive, and not every server or proxy writes "Set-Cookie" alike.
+        connection.getHeaderFields().forEach((name,values)->{if("Set-Cookie".equalsIgnoreCase(name))cookies.addAll(values);});
         for(String cookie:cookies) {
             if(!cookie.startsWith(SESSION_COOKIE+"="))continue;
             int end=cookie.indexOf(';');
