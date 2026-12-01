@@ -1,6 +1,8 @@
 package archivefever.server.feed;
 
+import archivefever.server.passage.PassageService;
 import archivefever.server.user.CurrentUser;
+import archivefever.server.web.ApiError;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -23,12 +25,19 @@ class FeedController {
 	record NewComment(String text) {
 	}
 
+	/** @param hidden true keeps the passage from friends, false shares it again; required */
+	record Visibility(Boolean hidden) {
+	}
+
 	private final FeedService feed;
+
+	private final PassageService passages;
 
 	private final CurrentUser user;
 
-	FeedController(FeedService feed, CurrentUser user) {
+	FeedController(FeedService feed, PassageService passages, CurrentUser user) {
 		this.feed = feed;
+		this.passages = passages;
 		this.user = user;
 	}
 
@@ -49,6 +58,16 @@ class FeedController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	void comment(@PathVariable long id, @RequestBody NewComment comment) {
 		feed.comment(user.id(), id, comment.text());
+	}
+
+	/** Keeps one of the signed-in user's own passages from their friends, or shares it again. */
+	@PutMapping("/passages/{id}/hidden")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	void hide(@PathVariable long id, @RequestBody Visibility visibility) {
+		if (visibility.hidden() == null) {
+			throw ApiError.badRequest("INVALID_VISIBILITY");
+		}
+		passages.setHidden(user.id(), id, visibility.hidden());
 	}
 
 }

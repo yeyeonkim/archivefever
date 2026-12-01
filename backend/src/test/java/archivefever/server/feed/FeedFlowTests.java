@@ -96,6 +96,24 @@ class FeedFlowTests {
 		assertThat(comment(writer, passage, "  한\n줄  ")).isEqualTo(204);
 	}
 
+	@Test
+	void aHiddenPassageIsGoneForFriends() {
+		RestClient writer = friendsWith("fa6", "fb6");
+		RestClient friend = SignedIn.client(port, "fb6");
+		long passage = collect(writer, "fa6", "숨길 문장.");
+
+		assertThat(hide(friend, passage, true)).as("only the writer hides").isEqualTo(404);
+		assertThat(hide(writer, passage, true)).isEqualTo(204);
+		assertThat(stamp(friend, passage, "WOW")).isEqualTo(404);
+		assertThat(comment(friend, passage, "보여?")).isEqualTo(404);
+		assertThat(stamp(writer, passage, "WOW")).as("the writer still sees it").isEqualTo(204);
+
+		assertThat(hide(writer, passage, false)).isEqualTo(204);
+		assertThat(stamp(friend, passage, "WOW")).as("shared again").isEqualTo(204);
+		assertThat(writer.put().uri("/api/feed/passages/{id}/hidden", passage).contentType(MediaType.APPLICATION_JSON)
+				.body("{}").retrieve().toBodilessEntity().getStatusCode().value()).isEqualTo(400);
+	}
+
 	/** Signs both in and makes them friends; returns the first one's client. */
 	private RestClient friendsWith(String name, String friend) {
 		RestClient client = SignedIn.client(port, name);
@@ -126,6 +144,11 @@ class FeedFlowTests {
 	private static int comment(RestClient client, long passage, String text) {
 		return client.post().uri("/api/feed/passages/{id}/comments", passage).contentType(MediaType.APPLICATION_JSON)
 				.body(Map.of("text", text)).retrieve().toBodilessEntity().getStatusCode().value();
+	}
+
+	private static int hide(RestClient client, long passage, boolean hidden) {
+		return client.put().uri("/api/feed/passages/{id}/hidden", passage).contentType(MediaType.APPLICATION_JSON)
+				.body(Map.of("hidden", hidden)).retrieve().toBodilessEntity().getStatusCode().value();
 	}
 
 	private static int unstamp(RestClient client, long passage) {
