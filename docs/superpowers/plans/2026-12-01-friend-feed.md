@@ -22,6 +22,8 @@
 - 업로드 파일은 `archivefever.data-dir` 아래 `passages/{passageId}.jpg`.
 - Flutter(`mobile/`)는 팀원 코드: Task 10 시작 전에 팀원에게 알린다.
 - 브랜치 `sujin`에서만 커밋. main에 직접 커밋, push 금지. 커밋 메시지 끝에 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- `src/archivefever/ui/navigation/AppShell.java`는 건드리지 않는다 (열린 PR #8이 크게 고치는 파일). 빈 화면의 `archive a sentence`는 이번엔 문구만 보이고 이동 연결은 PR #8 머지 뒤로 미룬다.
+- 피드 쪽 실패가 문장 저장, 서재 같은 핵심 흐름을 막으면 안 된다.
 - 커밋은 기능 하나가 테스트를 통과할 때마다 하나씩. 여러 기능을 한 커밋에 묶지 않는다 (Task 2, 6, 8은 커밋이 여러 개).
 - 12/3 필수: Task 1~10. 여유 있으면: Task 11 (휘는 책장 넘기기), Task 12 (폴드 양면).
 
