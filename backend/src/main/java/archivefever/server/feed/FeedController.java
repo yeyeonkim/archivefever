@@ -7,7 +7,10 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 import java.time.format.DateTimeParseException;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -68,6 +71,15 @@ class FeedController {
 	@GetMapping("/recent")
 	List<FeedService.Day> recent(@RequestParam(defaultValue = "4") int limit) {
 		return feed.recent(user.id(), limit);
+	}
+
+	/** The picture of the lines picked for a passage, as a JPEG. */
+	@GetMapping("/passages/{id}/clip")
+	ResponseEntity<byte[]> clip(@PathVariable long id) {
+		return ResponseEntity.ok().contentType(MediaType.IMAGE_JPEG)
+				// A picture of a passage never changes; only who may see it does.
+				.cacheControl(CacheControl.noCache().cachePrivate())
+				.body(feed.clip(user.id(), id));
 	}
 
 	/** Sets the signed-in user's stamp on a passage, replacing the one they pressed before. */

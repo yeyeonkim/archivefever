@@ -3,6 +3,7 @@ package archivefever.server.feed;
 import archivefever.server.book.BookService;
 import archivefever.server.friend.FriendService;
 import archivefever.server.notification.NotificationService;
+import archivefever.server.passage.PassageClips;
 import archivefever.server.passage.PassageService;
 import archivefever.server.passage.PassageService.DatedPassage;
 import archivefever.server.passage.PassagesRemoved;
@@ -115,9 +116,12 @@ public class FeedService {
 
 	private final BookService books;
 
+	private final PassageClips clips;
+
 	FeedService(PassageService passages, FriendService friends, PassageStampRepository stamps,
 			PassageCommentRepository comments, NotificationService notifications, UserService users,
-			BookService books) {
+			BookService books, PassageClips clips) {
+		this.clips = clips;
 		this.passages = passages;
 		this.friends = friends;
 		this.stamps = stamps;
@@ -298,6 +302,12 @@ public class FeedService {
 		if (!passage.userId().equals(viewer)) {
 			notifications.passageCommented(passage.userId(), viewer, passage.id(), passage.isbn13());
 		}
+	}
+
+	/** The picture of the lines picked for a passage the viewer can see; to anyone else there is none. */
+	public byte[] clip(String viewer, long passageId) {
+		DatedPassage passage = visible(viewer, passageId);
+		return clips.read(passage.id()).orElseThrow(() -> ApiError.notFound("CLIP_NOT_FOUND"));
 	}
 
 	/** The passages are gone: so are the reactions on them. */
