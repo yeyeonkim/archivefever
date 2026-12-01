@@ -97,6 +97,8 @@ final class DiaryPanel extends SocialPanel {
         binder.setContent(sheet);
         sheet.setLayout(null);
         for(JComponent component:new JComponent[]{friendsLink,membersRow,newerLink,olderLink,openCalendar,closeCalendar,binder})add(component);
+        // A mouse press would leave the focus box on the other one as the header changes over.
+        openCalendar.setFocusable(false);closeCalendar.setFocusable(false);
         refreshLinks();
         setStatusArea(380,true);
     }
@@ -262,7 +264,15 @@ final class DiaryPanel extends SocialPanel {
         olderLink.setVisible(day && page!=null && page.older()!=null);
         friendsLink.setVisible(day);membersRow.setVisible(day);
         openCalendar.setVisible(day && page!=null);closeCalendar.setVisible(calendarOpen);
+        if(page==null)return;
+        // Each covers just what it says: the date with its icon, or "back to ...".
+        FontMetrics metrics=getFontMetrics(typewriter(15));
+        int date=metrics.stringWidth(HEADER_DATE.format(page.date())), back=metrics.stringWidth(backWords());
+        openCalendar.setBounds(RIGHT-date-24,40,date+28,22);
+        closeCalendar.setBounds(RIGHT-back-4,40,back+8,22);
     }
+
+    private String backWords() {return "back to "+LINK_DATE.format(page.date());}
 
     /** Off the event thread, one at a time per picture; a picture that will not come leaves the text in its place. */
     private void loadClips(DiaryPage shown) {
@@ -290,7 +300,7 @@ final class DiaryPanel extends SocialPanel {
         if(page==null)return;
         if(calendarOpen) {
             Font back=typewriter(15);
-            String words="back to "+LINK_DATE.format(page.date());
+            String words=backWords();
             drawText(g,words,back,AppColors.INK,RIGHT-textWidth(g,words,back),50,false);
             return;
         }
