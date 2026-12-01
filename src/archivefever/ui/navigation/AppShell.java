@@ -71,7 +71,12 @@ public final class AppShell extends JPanel {
         frame.addWindowListener(new java.awt.event.WindowAdapter(){
             @Override public void windowClosing(java.awt.event.WindowEvent event){release();}
             @Override public void windowClosed(java.awt.event.WindowEvent event){release();}
-            private void release(){ownedSounds.forEach(SoundPlayer::close);ownedSounds.clear();}
+            private void release(){
+                addBookPanel.setPreviewEnabled(false);
+                sentenceScanPanel.setPreviewEnabled(false);
+                ownedSounds.forEach(SoundPlayer::close);
+                ownedSounds.clear();
+            }
         });
     }
 

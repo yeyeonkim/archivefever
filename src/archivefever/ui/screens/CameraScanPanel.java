@@ -6,7 +6,7 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 
-/** Visual camera shell. No device access, preview, recognition or network request. */
+/** Camera preview and photo selection shared by the scan screens. */
 public class CameraScanPanel extends JPanel {
     /**
      * The opening of the camera illustration's display, in design coordinates. A host with a
@@ -54,7 +54,7 @@ public class CameraScanPanel extends JPanel {
     }
     private archivefever.host.DesktopWebcam webcam;
     private boolean cameraEnabled;
-    private final Timer refresh=new Timer(100,ignored->repaint());
+    private final Timer refresh=new Timer(100,ignored->repaint(DISPLAY));
     public void setPreviewEnabled(boolean enabled){
         cameraEnabled=enabled;
         syncCamera();
@@ -69,13 +69,13 @@ public class CameraScanPanel extends JPanel {
     private archivefever.host.DesktopWebcam.Frame paintedFrame;
     public byte[] snapshot(){
         if(paintedFrame!=null && webcam!=null && webcam.latest()!=null)return paintedFrame.jpeg();
-        JOptionPane.showMessageDialog(this,webcam==null?"카메라 미리보기를 확인해 주세요.":webcam.status());
+        JOptionPane.showMessageDialog(this,webcam==null?"Check the camera preview.":webcam.status());
         return null;
     }
     private JButton upload;
     private BufferedImage uploaded;
     public void addUploadAction(Runnable action){
-        upload=textAction("upload.","이미지 업로드",action);
+        upload=textAction("upload.","Upload image",action);
         upload.setFont(primaryAction.getFont());
         add(upload);
         layoutActions();
@@ -108,11 +108,11 @@ public class CameraScanPanel extends JPanel {
             var image=javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(jpeg));
             if(image==null)throw new java.io.IOException();
             uploaded=image;photoPath=null;syncCamera();repaint();return true;
-        }catch(java.io.IOException ex){JOptionPane.showMessageDialog(this,"촬영한 사진을 읽지 못했어요.");return false;}
+        }catch(java.io.IOException ex){JOptionPane.showMessageDialog(this,"Could not read the captured photo.");return false;}
     }
     public boolean choosePhoto(){
         JFileChooser picker=new JFileChooser();
-        picker.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("사진 (JPEG, PNG)", "jpg","jpeg","png"));
+        picker.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Photos (JPEG, PNG)", "jpg","jpeg","png"));
         if(picker.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION)return false;
         try{
             BufferedImage image=javax.imageio.ImageIO.read(picker.getSelectedFile());
@@ -122,7 +122,7 @@ public class CameraScanPanel extends JPanel {
             repaint();
             return true;
         }catch(java.io.IOException e){
-            JOptionPane.showMessageDialog(this,"사진을 열 수 없어요.");
+            JOptionPane.showMessageDialog(this,"Could not open the photo.");
             return false;
         }
     }
