@@ -4,8 +4,20 @@ import archivefever.model.DiaryEntry;
 import archivefever.model.DiaryPage;
 import archivefever.model.Notice;
 import archivefever.model.Stamp;
+import archivefever.ui.navigation.AppShell;
+import archivefever.ui.navigation.Destination;
+import archivefever.ui.screens.FriendPanel;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.io.File;
 import java.io.IOException;
+import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.ZoneId;
+import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicReference;
+import javax.imageio.ImageIO;
+import javax.swing.*;
 
 /** The friends' diary on demo data: pages, turning, stamps, comments and hiding. */
 public class FeedSmokeTest {
@@ -44,8 +56,93 @@ public class FeedSmokeTest {
                 .equals(" wrote a line on your sentence."),"comment notice copy");
         demo.failNextRequest();
         fails(()->demo.feed(null),"a failure reaches the screen");
+        diaryScreen();
         System.out.println("FeedSmokeTest passed");
         System.exit(0);
+    }
+
+    private static AppShell app;
+
+    /** The friend tab through real Swing components: the diary first, the friend list one link away. */
+    private static void diaryScreen() throws Exception {
+        edt(()->{
+            app=new AppShell(()->{},()->{},()->{});
+            JFrame frame=new JFrame();frame.setContentPane(app);frame.pack();
+            app.setSize(412,917);app.doLayout();
+            ((JButton)named(app,"카카오 로그인")).doClick(0);
+            app.navigate(Destination.FRIEND);
+            return true;
+        });
+        LocalDate today=LocalDate.now(ZoneId.of("Asia/Seoul"));
+        waitFor("today's page",()->today.equals(panel().diaryDateForTest()));
+        check(edt(()->named(app,"다음 날짜")==null && named(app,"이전 날짜")!=null),"today links only to the past");
+        snapshot("diary.png");
+
+        click("친구 목록");waitFor("friend list",()->named(app,"@jinlims2 선택")!=null);
+        check(edt(()->panel().diaryDateForTest()==null),"the list replaces the diary");
+        click("뒤로가기");waitFor("back to the diary",()->today.equals(panel().diaryDateForTest()));
+
+        click("이전 날짜");waitFor("an older page",()->today.minusDays(1).equals(panel().diaryDateForTest()));
+        check(edt(()->named(app,"다음 날짜")!=null),"an older page links back to newer");
+        click("이전 날짜");waitFor("an empty day skipped",()->today.minusDays(3).equals(panel().diaryDateForTest()));
+        click("다음 날짜");waitFor("newer again",()->today.minusDays(1).equals(panel().diaryDateForTest()));
+        snapshot("diary-older.png");
+
+        DemoSocial alone=new DemoSocial(0,DemoBooks.load());
+        for(String friend:new String[]{"kimyeyeon","seominji","munsujin","parkgwanjun"})alone.removeFriend(friend);
+        edt(()->{panel().setSocial(alone);panel().reload();return true;});
+        waitFor("a friendless diary",()->today.equals(panel().diaryDateForTest()) && named(app,"친구 찾기")!=null);
+        snapshot("diary-alone.png");
+        click("친구 찾기");waitFor("friend search",()->named(app,"친구 검색어")!=null);
+    }
+
+    private static FriendPanel panel() {return find(app,FriendPanel.class);}
+
+    private static void snapshot(String name) throws Exception {
+        waitFor("idle",()->!panel().isDiaryBusyForTest());
+        // The pictures of picked lines come after the page.
+        Thread.sleep(800);
+        BufferedImage shot=edt(()->{
+            BufferedImage image=new BufferedImage(412,917,BufferedImage.TYPE_INT_RGB);
+            Graphics2D g=image.createGraphics();app.printAll(g);g.dispose();return image;
+        });
+        File out=new File("build/smoke/"+name);out.getParentFile().mkdirs();ImageIO.write(shot,"png",out);
+    }
+
+    private static void click(String name) throws Exception {
+        waitFor(name,()->named(app,name)!=null);
+        edt(()->{((AbstractButton)named(app,name)).doClick(0);return true;});
+    }
+
+    private static Component named(Container parent,String name) {
+        for(Component child:parent.getComponents()) {
+            if(!child.isVisible())continue;
+            if(child.getAccessibleContext()!=null && name.equals(child.getAccessibleContext().getAccessibleName()))return child;
+            if(child instanceof Container container) {Component found=named(container,name);if(found!=null)return found;}
+        }
+        return null;
+    }
+
+    private static <T> T find(Container parent,Class<T> type) {
+        for(Component child:parent.getComponents()) {
+            if(type.isInstance(child))return type.cast(child);
+            if(child instanceof Container container) {T found=find(container,type);if(found!=null)return found;}
+        }
+        return null;
+    }
+
+    private static <T> T edt(Callable<T> call) throws Exception {
+        AtomicReference<T> value=new AtomicReference<>();
+        AtomicReference<Exception> error=new AtomicReference<>();
+        SwingUtilities.invokeAndWait(()->{try{value.set(call.call());}catch(Exception e){error.set(e);}});
+        if(error.get()!=null)throw error.get();
+        return value.get();
+    }
+
+    private static void waitFor(String what,Callable<Boolean> condition) throws Exception {
+        long end=System.currentTimeMillis()+5000;
+        while(System.currentTimeMillis()<end) {if(edt(condition))return;Thread.sleep(20);}
+        throw new AssertionError("Timed out: "+what);
     }
 
     private interface Call {void run() throws IOException;}

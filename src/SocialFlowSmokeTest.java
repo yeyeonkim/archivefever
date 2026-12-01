@@ -67,7 +67,8 @@ public class SocialFlowSmokeTest {
         long before=System.nanoTime();
         edt(()->true);
         require((System.nanoTime()-before)/1_000_000<200,"EDT stays responsive during loading");
-        waitNamed("@jinlims2 선택");
+        // The friend tab opens on the diary; the friend list is one link away.
+        click("친구 목록");waitNamed("@jinlims2 선택");
 
         click("@gwanjun02 선택");click("remove");click("no");
         require(edt(()->named(app,"@gwanjun02 선택")!=null),"Declining keeps the friend");
@@ -150,7 +151,7 @@ public class SocialFlowSmokeTest {
 
         // A friendship that ends keeps what was read together: the swap stays in the cabinet, as a record to read.
         edt(()->{app.navigate(Destination.FRIEND);return true;});
-        waitNamed("@sujin05 선택");waitFor("friend list idle",()->!find(app,FriendPanel.class).isBusyForTest());
+        click("친구 목록");waitNamed("@sujin05 선택");waitFor("friend list idle",()->!find(app,FriendPanel.class).isBusyForTest());
         click("@sujin05 선택");click("remove");click("yes");
         waitFor("friend removed",()->"munsujin removed".equals(find(app,FriendPanel.class).noticeForTest()));
         edt(()->{app.navigate(Destination.BOOK_SWAP);return true;});
@@ -216,7 +217,7 @@ public class SocialFlowSmokeTest {
         edt(()->{app.navigate(Destination.BOOK_SWAP);return true;});
         waitNamed("소년이 온다 기록 열기");click("페이지 2");waitNamed("총, 균, 쇠 기록 열기");
         edt(()->{app.navigate(Destination.FRIEND);return true;});
-        waitNamed("@jinlims2 선택");click("다음 페이지");waitNamed("@yeyeon 선택");
+        click("친구 목록");waitNamed("@jinlims2 선택");click("다음 페이지");waitNamed("@yeyeon 선택");
         edt(()->{app.navigate(Destination.MENU);return true;});
         click("notification");
         waitFor("answers kept",()->"Confirmed".equals(buttonText("@yeyeon 친구 요청 확인"))
