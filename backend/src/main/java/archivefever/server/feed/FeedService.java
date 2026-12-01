@@ -1,6 +1,7 @@
 package archivefever.server.feed;
 
 import archivefever.server.friend.FriendService;
+import archivefever.server.notification.NotificationService;
 import archivefever.server.passage.PassageService;
 import archivefever.server.passage.PassageService.DatedPassage;
 import archivefever.server.passage.PassagesRemoved;
@@ -38,12 +39,15 @@ public class FeedService {
 
 	private final PassageCommentRepository comments;
 
+	private final NotificationService notifications;
+
 	FeedService(PassageService passages, FriendService friends, PassageStampRepository stamps,
-			PassageCommentRepository comments) {
+			PassageCommentRepository comments, NotificationService notifications) {
 		this.passages = passages;
 		this.friends = friends;
 		this.stamps = stamps;
 		this.comments = comments;
+		this.notifications = notifications;
 	}
 
 	/** Whether the viewer may see the passage, and so react to it. */
@@ -59,8 +63,12 @@ public class FeedService {
 	public void stamp(String viewer, long passageId, String kind) {
 		DatedPassage passage = visible(viewer, passageId);
 		Stamp chosen = stampKind(kind);
-		stamps.findByPassageIdAndUserId(passage.id(), viewer).ifPresentOrElse(stamp -> stamp.change(chosen),
-				() -> stamps.save(new PassageStamp(passage.id(), viewer, chosen, Instant.now())));
+		stamps.findByPassageIdAndUserId(passage.id(), viewer).ifPresentOrElse(stamp -> stamp.change(chosen), () -> {
+			stamps.save(new PassageStamp(passage.id(), viewer, chosen, Instant.now()));
+			if (!passage.userId().equals(viewer)) {
+				notifications.passageStamped(passage.userId(), viewer, passage.id(), passage.isbn13());
+			}
+		});
 	}
 
 	/** Takes the viewer's stamp off a passage they can see; with none there, nothing changes. */
@@ -79,6 +87,9 @@ public class FeedService {
 			throw ApiError.badRequest("INVALID_COMMENT");
 		}
 		comments.save(new PassageComment(passage.id(), viewer, line, Instant.now()));
+		if (!passage.userId().equals(viewer)) {
+			notifications.passageCommented(passage.userId(), viewer, passage.id(), passage.isbn13());
+		}
 	}
 
 	/** The passages are gone: so are the reactions on them. */

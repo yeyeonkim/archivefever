@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import archivefever.server.auth.SignedIn;
 import archivefever.server.book.BookService;
 import archivefever.server.library.LibraryService;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,6 +23,9 @@ import org.springframework.web.client.RestClient;
 class FeedFlowTests {
 
 	private static final ParameterizedTypeReference<Map<String, Object>> OBJECT = new ParameterizedTypeReference<>() {
+	};
+
+	private static final ParameterizedTypeReference<List<Map<String, Object>>> LIST = new ParameterizedTypeReference<>() {
 	};
 
 	private static final String BOOK = "9791100000335";
@@ -114,6 +118,32 @@ class FeedFlowTests {
 				.body("{}").retrieve().toBodilessEntity().getStatusCode().value()).isEqualTo(400);
 	}
 
+	@Test
+	void reactionsTellTheWriterOnce() {
+		RestClient writer = friendsWith("fa7", "fb7");
+		RestClient friend = SignedIn.client(port, "fb7");
+		long passage = collect(writer, "fa7", "알림 받을 문장.");
+
+		stamp(friend, passage, "WOW");
+		stamp(friend, passage, "LAUGH");
+		unstamp(friend, passage);
+		comment(friend, passage, "좋다");
+		stamp(writer, passage, "INK_HEART");
+		comment(writer, passage, "내 글에 내가");
+
+		List<Map<String, Object>> reactions = notifications(writer).stream()
+				.filter(notice -> String.valueOf(notice.get("kind")).startsWith("PASSAGE_")).toList();
+		assertThat(reactions).extracting(notice -> notice.get("kind"))
+				.containsExactly("PASSAGE_COMMENTED", "PASSAGE_STAMPED");
+		for (Map<String, Object> notice : reactions) {
+			assertThat(((Map<?, ?>) notice.get("from")).get("handle")).isEqualTo("fb7");
+			assertThat(((Number) notice.get("passageId")).longValue()).isEqualTo(passage);
+			assertThat((String) ((Map<?, ?>) notice.get("book")).get("title")).isNotBlank();
+			assertThat(notice.get("state")).isNull();
+		}
+		assertThat(notifications(friend)).noneMatch(notice -> String.valueOf(notice.get("kind")).startsWith("PASSAGE_"));
+	}
+
 	/** Signs both in and makes them friends; returns the first one's client. */
 	private RestClient friendsWith(String name, String friend) {
 		RestClient client = SignedIn.client(port, name);
@@ -144,6 +174,10 @@ class FeedFlowTests {
 	private static int comment(RestClient client, long passage, String text) {
 		return client.post().uri("/api/feed/passages/{id}/comments", passage).contentType(MediaType.APPLICATION_JSON)
 				.body(Map.of("text", text)).retrieve().toBodilessEntity().getStatusCode().value();
+	}
+
+	private static List<Map<String, Object>> notifications(RestClient client) {
+		return client.get().uri("/api/notifications").retrieve().body(LIST);
 	}
 
 	private static int hide(RestClient client, long passage, boolean hidden) {
