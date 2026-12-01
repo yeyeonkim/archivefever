@@ -88,6 +88,23 @@ public class FeedSmokeTest {
         click("다음 날짜");waitFor("newer again",()->today.minusDays(1).equals(panel().diaryDateForTest()));
         snapshot("diary-older.png");
 
+        // Stamps, on yesterday's page: the friend's sentence is the second one.
+        DemoSocial shell=edt(()->app.demoSocial());
+        LocalDate yesterday=today.minusDays(1);
+        click("도장 찍기 1");waitFor("the tray",()->named(app,"WOW")!=null);
+        snapshot("diary-tray.png");
+        click("WOW");
+        waitFor("stamp pressed",()->named(app,"내 도장 1")!=null && !panel().isDiaryBusyForTest());
+        check(shell.feed(yesterday).entries().get(1).myStamp()==Stamp.WOW,"the tray stamps");
+        check(edt(()->yesterday.equals(panel().diaryDateForTest())),"stamping stays on the page");
+        click("내 도장 1");waitFor("the tray again",()->named(app,"LAUGH")!=null);
+        click("LAUGH");
+        waitFor("stamp changed",()->!panel().isDiaryBusyForTest() && named(app,"내 도장 1")!=null);
+        check(shell.feed(yesterday).entries().get(1).myStamp()==Stamp.LAUGH,"another stamp replaces it");
+        click("내 도장 1");click("LAUGH");
+        waitFor("stamp lifted",()->named(app,"내 도장 1")==null && !panel().isDiaryBusyForTest());
+        check(shell.feed(yesterday).entries().get(1).myStamp()==null,"pressing yours again lifts it");
+
         DemoSocial alone=new DemoSocial(0,DemoBooks.load());
         for(String friend:new String[]{"kimyeyeon","seominji","munsujin","parkgwanjun"})alone.removeFriend(friend);
         edt(()->{panel().setSocial(alone);panel().reload();return true;});

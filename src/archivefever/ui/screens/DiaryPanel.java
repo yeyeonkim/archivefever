@@ -9,16 +9,14 @@ import archivefever.model.StampCount;
 import archivefever.social.Social;
 import archivefever.ui.components.BinderPage;
 import archivefever.ui.components.SceneImages;
+import archivefever.ui.components.StampTray;
 import archivefever.ui.theme.*;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.font.FontRenderContext;
-import java.awt.font.LineBreakMeasurer;
-import java.awt.font.TextAttribute;
 import java.awt.font.TextLayout;
 import java.awt.geom.Ellipse2D;
 import java.awt.image.BufferedImage;
-import java.text.AttributedString;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -43,8 +41,7 @@ final class DiaryPanel extends SocialPanel {
     private static final BufferedImage BUST_B=AppTheme.image("images/social/bust-b.png");
     private static final BufferedImage WALL=AppTheme.image("images/read/wall.png");
     private static final Map<Stamp,BufferedImage> STAMPS=new EnumMap<>(Stamp.class);
-    static {for(Stamp stamp:Stamp.values())STAMPS.put(stamp,AppTheme.image("images/social/stamp-"
-            +stamp.name().toLowerCase(Locale.ROOT).replace('_','-')+".png"));}
+    static {for(Stamp stamp:Stamp.values())STAMPS.put(stamp,StampTray.image(stamp));}
     private static final Color HIGHLIGHT=new Color(242,209,107,150), TAPE=new Color(226,212,178,190);
     private static final FontRenderContext MEASURE=new FontRenderContext(null,true,true);
     private static final int RIGHT=392, MEMBER_X=20, MEMBER_Y=76, MEMBER_SIZE=30, MEMBER_STEP=24, LINK_Y=736;
@@ -60,6 +57,9 @@ final class DiaryPanel extends SocialPanel {
     private final JButton findFriend, archiveSentence;
     /** Pictures of picked lines by passage: each never changes, and a page asks for them again when it comes back. */
     private final Map<Long,BufferedImage> clips=new ConcurrentHashMap<>();
+    private final StampTray tray=new StampTray(this::stampChosen,this::stampLifted);
+    /** The sentence the open tray is for. */
+    private long trayFor=-1;
     private DiaryPage page;
     private LocalDate wanted;
 
@@ -93,8 +93,40 @@ final class DiaryPanel extends SocialPanel {
     void show(LocalDate date) {
         wanted=date;
         request("loading...",()->social.feed(date),loaded->{
-            page=loaded;sheet.rebuild();binder.setContent(sheet);refreshLinks();loadClips(loaded);repaint();
+            // The same day loaded again, after a stamp or a line, stays where the reader was.
+            boolean sameDay=page!=null && page.date().equals(loaded.date());
+            page=loaded;sheet.rebuild();
+            if(!sameDay)binder.scrollTo(0);
+            refreshLinks();loadClips(loaded);repaint();
         });
+    }
+
+    /** Runs a change to the day's page, then loads the page again to show it as the server keeps it. */
+    private void change(String doing,java.util.concurrent.Callable<?> work) {
+        if(page==null)return;
+        LocalDate day=page.date();
+        request(doing,work,done->show(day));
+    }
+
+    private void openTray(DiaryEntry entry,Point at) {
+        if(isBusy())return;
+        trayFor=entry.passageId();
+        tray.open(at,entry.myStamp());
+        sheet.setComponentZOrder(tray,0);
+        // The paper grows under a tray opened near its end, and scrolls to show all of it.
+        sheet.reach(at.y+StampTray.HEIGHT+12);
+        binder.scrollTo(Math.max(binder.scroll(),at.y+StampTray.HEIGHT+12-BinderPage.sheetSize().height));
+        sheet.repaint();
+    }
+
+    private void stampChosen(Stamp kind) {
+        long passage=trayFor;
+        change("stamping...",()->{social.stamp(passage,kind);return null;});
+    }
+
+    private void stampLifted() {
+        long passage=trayFor;
+        change("lifting...",()->{social.unstamp(passage);return null;});
     }
 
     LocalDate shownDate() {return page==null?null:page.date();}
@@ -187,16 +219,29 @@ final class DiaryPanel extends SocialPanel {
     private static List<String> lines(String text,Font font,float width,int most) {
         List<String> lines=new ArrayList<>();
         if(text==null || text.isBlank())return lines;
-        AttributedString styled=new AttributedString(text);styled.addAttribute(TextAttribute.FONT,font);
-        LineBreakMeasurer measurer=new LineBreakMeasurer(styled.getIterator(),MEASURE);
-        int start=0;
-        while(measurer.getPosition()<text.length()) {
-            measurer.nextLayout(width);
-            int end=measurer.getPosition();
-            if(lines.size()==most-1 && end<text.length()) {lines.add(text.substring(start,end).strip()+"…");break;}
-            lines.add(text.substring(start,end).strip());start=end;
+        // Korean breaks between words, as it is written; a word wider than the line is cut where it must be.
+        StringBuilder line=new StringBuilder();
+        for(String word:text.strip().split("\s+")) {
+            String tried=line.isEmpty()?word:line+" "+word;
+            if(line.isEmpty() || new TextLayout(tried,font,MEASURE).getAdvance()<=width) {line.setLength(0);line.append(tried);continue;}
+            lines.add(line.toString());line.setLength(0);line.append(word);
         }
-        return lines;
+        if(!line.isEmpty())lines.add(line.toString());
+        List<String> fitted=new ArrayList<>();
+        for(String each:lines) {
+            String rest=each;
+            while(new TextLayout(rest,font,MEASURE).getAdvance()>width && rest.length()>1) {
+                int cut=rest.length()-1;
+                while(cut>1 && new TextLayout(rest.substring(0,cut),font,MEASURE).getAdvance()>width)cut--;
+                fitted.add(rest.substring(0,cut));rest=rest.substring(cut);
+            }
+            fitted.add(rest);
+        }
+        if(fitted.size()>most) {
+            fitted=new ArrayList<>(fitted.subList(0,most));
+            fitted.set(most-1,fitted.get(most-1)+"…");
+        }
+        return fitted;
     }
 
     /** The paper on the binder: the day's sentences, or a word on why there are none. */
@@ -206,8 +251,16 @@ final class DiaryPanel extends SocialPanel {
         private final List<Integer> tops=new ArrayList<>();
         private int height=BinderPage.sheetSize().height;
 
+        Sheet() {
+            // A click elsewhere on the paper puts the tray away.
+            addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override public void mousePressed(java.awt.event.MouseEvent e) {tray.close();}
+            });
+        }
+
         void rebuild() {
             removeAll();tops.clear();
+            tray.close();add(tray);
             int y=6;
             if(page!=null && page.entries().isEmpty()) {
                 boolean alone=page.members().size()<=1;
@@ -215,12 +268,42 @@ final class DiaryPanel extends SocialPanel {
                 action.setLocation((SHEET_WIDTH-action.getWidth())/2,232);
                 action.setVisible(alone || archive!=null);
                 add(action);
-            } else if(page!=null) for(DiaryEntry entry:page.entries()) {tops.add(y);y+=entryHeight(entry)+ENTRY_GAP;}
+            } else if(page!=null) for(int i=0;i<page.entries().size();i++) {
+                DiaryEntry entry=page.entries().get(i);
+                tops.add(y);addControls(entry,i,y);y+=entryHeight(entry)+ENTRY_GAP;
+            }
             height=Math.max(BinderPage.sheetSize().height,y+BOTTOM_ROOM);
             revalidate();binder.contentChanged();repaint();
         }
 
         @Override public Dimension getPreferredSize() {return new Dimension(SHEET_WIDTH,height);}
+
+        /** Makes the paper at least this tall, for something laid over its end. */
+        void reach(int bottom) {if(bottom>height) {height=bottom;binder.contentChanged();}}
+
+        private int stampRow(DiaryEntry entry,int top) {return top+CARD_TOP+cardHeight(entry)+8;}
+
+        /** Where each stamp of the row starts, and last where "+ stamp" does. */
+        private int[] stampXs(DiaryEntry entry) {
+            int[] xs=new int[entry.stamps().size()+1];
+            int x=0;
+            for(int i=0;i<entry.stamps().size();i++) {
+                xs[i]=x;
+                x+=STAMP+3+Math.round(new TextLayout("×"+entry.stamps().get(i).count(),AppFonts.body(12.5f),MEASURE).getAdvance())+12;
+            }
+            xs[xs.length-1]=x+(entry.stamps().isEmpty()?0:2);
+            return xs;
+        }
+
+        /** The click targets of a sentence: the user's own stamp and "+ stamp" open the tray under the row. */
+        private void addControls(DiaryEntry entry,int index,int top) {
+            int row=stampRow(entry,top);
+            int[] xs=stampXs(entry);
+            Point under=new Point(9,row+STAMP+2);
+            for(int i=0;i<entry.stamps().size();i++)
+                if(entry.stamps().get(i).mine())add(hit("내 도장 "+index,xs[i],row,STAMP,STAMP,()->openTray(entry,under)));
+            add(hit("도장 찍기 "+index,xs[xs.length-1]-3,row+7,56,24,()->openTray(entry,under)));
+        }
 
         private int cardHeight(DiaryEntry entry) {return entry.hasClip()?CLIP_HEIGHT:TEXT_HEIGHT;}
 
@@ -256,16 +339,16 @@ final class DiaryPanel extends SocialPanel {
             drawText(g,line,author,AppColors.INK,33,top+5,false);
             int y=top+CARD_TOP;
             if(entry.hasClip())paintClip(g,clips.get(entry.passageId()),entry,y);else paintWords(g,entry.text(),y);
-            y+=cardHeight(entry)+8;
-            int x=0;
+            y=stampRow(entry,top);
+            int[] xs=stampXs(entry);
             Font count=AppFonts.body(12.5f);
-            for(StampCount stamp:entry.stamps()) {
-                g.drawImage(STAMPS.get(stamp.kind()),x,y,STAMP,STAMP,null);
-                x+=STAMP+3;
-                x+=Math.round(drawText(g,"×"+stamp.count(),count,AppColors.INK,x,y+12,false))+12;
+            for(int i=0;i<entry.stamps().size();i++) {
+                StampCount stamp=entry.stamps().get(i);
+                g.drawImage(STAMPS.get(stamp.kind()),xs[i],y,STAMP,STAMP,null);
+                drawText(g,"×"+stamp.count(),count,AppColors.INK,xs[i]+STAMP+3,y+12,false);
             }
             Font label=typewriter(12.5f);
-            drawText(g,"+ stamp",label,AppColors.LIGHT_BROWN,x+(entry.stamps().isEmpty()?0:2),y+13,false);
+            drawText(g,"+ stamp",label,AppColors.LIGHT_BROWN,xs[xs.length-1],y+13,false);
             if(entry.hidden()) {
                 String hidden="Hidden from friends";
                 drawText(g,hidden,label,AppColors.LIGHT_BROWN,SHEET_WIDTH-6-textWidth(g,hidden,label),y+13,false);
