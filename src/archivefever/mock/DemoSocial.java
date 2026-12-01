@@ -2,14 +2,24 @@ package archivefever.mock;
 
 import archivefever.model.BookSpine;
 import archivefever.model.BookSwap;
+import archivefever.model.DiaryComment;
+import archivefever.model.DiaryDay;
+import archivefever.model.DiaryEntry;
+import archivefever.model.DiaryMember;
+import archivefever.model.DiaryPage;
 import archivefever.model.Friend;
 import archivefever.model.Notice;
 import archivefever.model.ReadingDocument;
+import archivefever.model.Stamp;
+import archivefever.model.StampCount;
 import archivefever.model.SwapRecord;
 import archivefever.social.Social;
 import archivefever.ui.theme.AppTheme;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.time.*;
 import java.util.*;
+import java.util.function.Predicate;
 
 /** Development-only in-memory data, used while the UI runs without a server. */
 public final class DemoSocial implements Social {
@@ -30,6 +40,29 @@ public final class DemoSocial implements Social {
     /** The book of the demo swap request, or null when the demo has too few books for one. */
     private final BookSpine requestedBook;
     private boolean failNext;
+    private static final ZoneId ZONE=ZoneId.of("Asia/Seoul");
+    private static final int MAX_COMMENT=60;
+    /** The friends' diary, by passage id in the order collected. */
+    private final Map<Long,DemoPassage> diary=new LinkedHashMap<>();
+
+    /** A sentence on the demo diary, as the server keeps it; stamps are by handle. */
+    private static final class DemoPassage {
+        final long id;
+        final String handle,name,book,text;
+        final Integer page;
+        final boolean hasClip;
+        final Instant at;
+        boolean hidden;
+        final Map<String,Stamp> stamps=new LinkedHashMap<>();
+        final List<DiaryComment> comments=new ArrayList<>();
+
+        DemoPassage(long id,String handle,String name,String book,Integer page,String text,boolean hasClip,Instant at) {
+            this.id=id;this.handle=handle;this.name=name;this.book=book;this.page=page;this.text=text;
+            this.hasClip=hasClip;this.at=at;
+        }
+
+        LocalDate day() {return at.atZone(ZONE).toLocalDate();}
+    }
 
     public DemoSocial(long latencyMillis,List<BookSpine> books) {
         this.latencyMillis=latencyMillis;
@@ -50,7 +83,37 @@ public final class DemoSocial implements Social {
         requestedBook=books.size()>4?books.get(4):null;
         if(requestedBook!=null)notices.add(new Notice("notice-swap",Notice.Kind.SWAP_REQUEST,SWAP_REQUESTER_ID,"@mminzza",
                 requestedBook.title(),requestedSwapId(),Notice.State.PENDING));
+        addDemoDiary();
         notices.add(new Notice("notice-friend",Notice.Kind.FRIEND_REQUEST,REQUESTER_ID,"@yeyeon","",null,Notice.State.PENDING));
+    }
+
+    /** Today two friends' sentences, as on the Figma page; earlier ones to turn back to, and one of the user's kept hidden. */
+    private void addDemoDiary() {
+        LocalDate today=LocalDate.now(ZONE);
+        DemoPassage stranger=addDemoPassage("@jinlims2","kimyeyeon","이방인",37,
+                "오늘 엄마가 죽었다. 아니 어쩌면 어제였는지도 모르겠다.",true,today.atTime(21,40));
+        stranger.stamps.put("@gwanjun02",Stamp.INK_HEART);
+        stranger.stamps.put("@mminzza",Stamp.WOW);
+        stranger.comments.add(new DiaryComment("@mminzza","첫 문장부터 서늘하다",at(today.atTime(22,5))));
+        stranger.comments.add(new DiaryComment("@gwanjun02","나도 이 줄 밑줄 쳤어",at(today.atTime(22,30))));
+        addDemoPassage("@gwanjun02","parkgwanjun","아카이브 열병",12,
+                "아카이브는 과거의 것이 아니라 미래에 대한 물음이다.",false,today.atTime(19,10))
+                .stamps.put("@jinlims2",Stamp.LAUGH);
+        addDemoPassage(ME,"sujin","시지프 신화",88,"산정을 향한 투쟁 그 자체가 인간의 마음을 채우기에 충분하다.",false,
+                today.minusDays(1).atTime(23,0)).hidden=true;
+        addDemoPassage("@mminzza",SWAP_REQUESTER_ID,"페스트",151,"이 모든 일에서 중요한 것은 성실성이에요.",false,
+                today.minusDays(1).atTime(20,15));
+        addDemoPassage("@sujin05","munsujin","소년이 온다",17,"네가 죽은 뒤 장례식을 치르지 못해, 내 삶이 장례식이 되었다.",false,
+                today.minusDays(3).atTime(14,30));
+    }
+
+    private static Instant at(LocalDateTime time) {return time.atZone(ZONE).toInstant();}
+
+    private DemoPassage addDemoPassage(String handle,String name,String book,Integer page,String text,boolean hasClip,
+            LocalDateTime time) {
+        DemoPassage passage=new DemoPassage(diary.size()+1L,handle,name,book,page,text,hasClip,at(time));
+        diary.put(passage.id,passage);
+        return passage;
     }
 
     private static List<BookSpine> slice(List<BookSpine> books,int from,int to) {
@@ -217,6 +280,109 @@ public final class DemoSocial implements Social {
                     requestedBook.image(),BookSwap.Stage.READING),List.of());
             return answered;
         }
+    }
+
+    @Override public DiaryPage feed(LocalDate date) throws IOException {
+        pause();
+        synchronized(this) {
+            checkFailure();
+            LocalDate today=LocalDate.now(ZONE),day=date==null?today:date;
+            if(day.isAfter(today))throw new IOException("that day has not come yet");
+            TreeSet<LocalDate> days=new TreeSet<>();
+            for(DemoPassage passage:visible())days.add(passage.day());
+            List<DemoPassage> ofDay=visible().stream().filter(passage->passage.day().equals(day))
+                    .sorted(Comparator.comparing((DemoPassage passage)->passage.at).reversed()).toList();
+            Set<String> wrote=new HashSet<>();
+            ofDay.forEach(passage->wrote.add(passage.handle));
+            List<DiaryMember> members=new ArrayList<>(List.of(new DiaryMember(ME,"sujin",wrote.contains(ME))));
+            for(Friend friend:friends.values())
+                if(friend.added())members.add(new DiaryMember(friend.handle(),friend.name(),wrote.contains(friend.handle())));
+            // Like the server: an empty day in between is skipped, and the page before today turns to today.
+            LocalDate newer=day.equals(today)?null:Optional.ofNullable(days.higher(day)).orElse(today);
+            return new DiaryPage(day,newer,days.lower(day),members,ofDay.stream().map(DemoSocial::entry).toList());
+        }
+    }
+
+    @Override public List<DiaryDay> feedDays(YearMonth month) throws IOException {
+        return counted(passage->YearMonth.from(passage.day()).equals(month),Comparator.naturalOrder(),Integer.MAX_VALUE);
+    }
+
+    @Override public List<DiaryDay> recentPages() throws IOException {
+        return counted(passage->true,Comparator.reverseOrder(),4);
+    }
+
+    private List<DiaryDay> counted(Predicate<DemoPassage> wanted,Comparator<LocalDate> order,int limit) throws IOException {
+        pause();
+        synchronized(this) {
+            checkFailure();
+            Map<LocalDate,Integer> counts=new TreeMap<>(order);
+            for(DemoPassage passage:visible())if(wanted.test(passage))counts.merge(passage.day(),1,Integer::sum);
+            return counts.entrySet().stream().limit(limit).map(day->new DiaryDay(day.getKey(),day.getValue())).toList();
+        }
+    }
+
+    /** A strip of a demo cover stands in for the picture of the picked lines. */
+    @Override public BufferedImage clip(long passageId) throws IOException {
+        pause();
+        synchronized(this) {
+            checkFailure();
+            if(!visibleSentence(passageId).hasClip)throw new IOException("no picture for this sentence");
+        }
+        BufferedImage cover=AppTheme.image("images/social/cover-stranger.png");
+        return cover.getSubimage(0,cover.getHeight()*2/5,cover.getWidth(),Math.max(1,cover.getHeight()/6));
+    }
+
+    @Override public void stamp(long passageId,Stamp kind) throws IOException {
+        if(kind==null)throw new IOException("choose a stamp");
+        change(passageId,passage->passage.stamps.put(ME,kind));
+    }
+
+    @Override public void unstamp(long passageId) throws IOException {change(passageId,passage->passage.stamps.remove(ME));}
+
+    @Override public void comment(long passageId,String text) throws IOException {
+        String line=text==null?"":text.strip().replaceAll("\\s+"," ");
+        if(line.isEmpty() || line.codePointCount(0,line.length())>MAX_COMMENT)throw new IOException("one line, up to 60 letters");
+        change(passageId,passage->passage.comments.add(new DiaryComment(ME,line,Instant.now())));
+    }
+
+    @Override public void setHidden(long passageId,boolean hidden) throws IOException {
+        change(passageId,passage->{
+            if(!passage.handle.equals(ME))throw new IOException("this sentence is not yours");
+            passage.hidden=hidden;
+        });
+    }
+
+    private interface Change {void apply(DemoPassage passage) throws IOException;}
+
+    private void change(long passageId,Change change) throws IOException {
+        pause();
+        synchronized(this) {
+            checkFailure();
+            change.apply(visibleSentence(passageId));
+        }
+    }
+
+    /** What the user may read: their own sentences, and their friends' that are not hidden. */
+    private List<DemoPassage> visible() {
+        Set<String> circle=new HashSet<>();
+        for(Friend friend:friends.values())if(friend.added())circle.add(friend.handle());
+        return diary.values().stream().filter(passage->passage.handle.equals(ME)
+                || circle.contains(passage.handle) && !passage.hidden).toList();
+    }
+
+    private DemoPassage visibleSentence(long passageId) throws IOException {
+        DemoPassage passage=diary.get(passageId);
+        if(passage==null || !visible().contains(passage))throw new IOException("this sentence is not shared");
+        return passage;
+    }
+
+    private static DiaryEntry entry(DemoPassage passage) {
+        Map<Stamp,List<String>> byKind=new EnumMap<>(Stamp.class);
+        passage.stamps.forEach((handle,kind)->byKind.computeIfAbsent(kind,key->new ArrayList<>()).add(handle));
+        List<StampCount> stamps=byKind.entrySet().stream().map(kind->new StampCount(kind.getKey(),kind.getValue().size(),
+                kind.getValue().contains(ME))).toList();
+        return new DiaryEntry(passage.id,passage.handle,passage.name,passage.handle.equals(ME),passage.book,passage.page,
+                passage.text,passage.hasClip,passage.hidden,passage.at,stamps,passage.comments);
     }
 
     private Friend requireFriend(String id) throws IOException {

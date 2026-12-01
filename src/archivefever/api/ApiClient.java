@@ -91,6 +91,11 @@ public final class ApiClient {
         read(send(path,"POST",json));
     }
 
+    /** PUT of JSON whose answer has no content, such as pressing a stamp. */
+    public void putForNothing(String path,String json) throws IOException {
+        read(send(path,"PUT",json));
+    }
+
     public Object delete(String path) throws IOException {
         return Json.parse(text(read(open(path,"DELETE"))));
     }
