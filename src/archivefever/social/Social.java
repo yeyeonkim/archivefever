@@ -2,11 +2,17 @@ package archivefever.social;
 
 import archivefever.model.BookSpine;
 import archivefever.model.BookSwap;
+import archivefever.model.DiaryDay;
+import archivefever.model.DiaryPage;
 import archivefever.model.Friend;
 import archivefever.model.Notice;
 import archivefever.model.ReadingDocument;
+import archivefever.model.Stamp;
 import archivefever.model.SwapRecord;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 
 /**
@@ -51,6 +57,29 @@ public interface Social {
 
     /** Accepts or declines the request a notice is about; returns the notice as it reads afterwards. */
     Notice answer(Notice notice,boolean accept) throws IOException;
+
+    /** One day of the friends' diary; null means today. */
+    DiaryPage feed(LocalDate date) throws IOException;
+
+    /** The days of a month with something to read, in order. */
+    List<DiaryDay> feedDays(YearMonth month) throws IOException;
+
+    /** The latest days with something to read, newest first. */
+    List<DiaryDay> recentPages() throws IOException;
+
+    /** The picture of the lines picked for a sentence; ask only when its entry has one. */
+    BufferedImage clip(long passageId) throws IOException;
+
+    /** Presses a stamp on a sentence, replacing the one the user pressed before. */
+    void stamp(long passageId,Stamp kind) throws IOException;
+
+    void unstamp(long passageId) throws IOException;
+
+    /** Leaves a one-line comment, up to 60 letters. */
+    void comment(long passageId,String text) throws IOException;
+
+    /** Keeps one of the user's own sentences from friends, or shares it again. */
+    void setHidden(long passageId,boolean hidden) throws IOException;
 
     /**
      * The mark store of a record kept from a swap that ended with the friendship: the

@@ -34,6 +34,14 @@ class Passage {
 	@Column(nullable = false)
 	private Instant createdAt;
 
+	/** True when the reader keeps it from their friends' feed. Null on rows from before hiding existed: shared. */
+	@Column
+	private Boolean hidden;
+
+	/** The file of the picture of the picked lines, under the passages directory; null when there is none. */
+	@Column(name = "clip_file", length = 64)
+	private String clipFile;
+
 	protected Passage() {
 	}
 
@@ -67,6 +75,22 @@ class Passage {
 
 	Instant createdAt() {
 		return createdAt;
+	}
+
+	boolean hidden() {
+		return Boolean.TRUE.equals(hidden);
+	}
+
+	void hide(boolean hidden) {
+		this.hidden = hidden;
+	}
+
+	String clipFile() {
+		return clipFile;
+	}
+
+	void clipped(String file) {
+		this.clipFile = file;
 	}
 
 	/** The reader has corrected the passage; when it was collected stays as it was. */

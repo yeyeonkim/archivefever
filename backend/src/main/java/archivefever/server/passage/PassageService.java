@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -43,6 +44,16 @@ public class PassageService {
 
 	/** A passage with whose it is, for records that show more than one reader's. */
 	public record OwnedPassage(long id, String userId, String isbn13, Integer page, String text) {
+	}
+
+	/**
+	 * A passage with whose it is and when it was collected, for the friend feed.
+	 *
+	 * @param hidden whether its reader keeps it from their friends
+	 * @param hasClip whether there is a picture of the picked lines
+	 */
+	public record DatedPassage(long id, String userId, String isbn13, Integer page, String text, Instant createdAt,
+			boolean hidden, boolean hasClip) {
 	}
 
 	/** A mark with whose it is and which passage it is on. */
@@ -98,10 +109,14 @@ public class PassageService {
 
 	private final LibraryService library;
 
-	PassageService(PassageRepository passages, PassageNoteRepository marks, LibraryService library) {
+	private final ApplicationEventPublisher events;
+
+	PassageService(PassageRepository passages, PassageNoteRepository marks, LibraryService library,
+			ApplicationEventPublisher events) {
 		this.passages = passages;
 		this.marks = marks;
 		this.library = library;
+		this.events = events;
 	}
 
 	/** The reader's passages from a book on their shelf, in reading order, each with their marks on it. */
@@ -140,6 +155,34 @@ public class PassageService {
 		Passage passage = own(userId, isbn13, id);
 		marks.deleteAll(marks.findByPassageIdIn(List.of(id)));
 		passages.delete(passage);
+		events.publishEvent(new PassagesRemoved(List.of(id)));
+	}
+
+	/**
+	 * What these readers collected from the moment {@code from} up to, not including,
+	 * {@code until}, newest first. Whether the caller may see them is for the caller to settle.
+	 */
+	public List<DatedPassage> collectedBetween(Collection<String> userIds, Instant from, Instant until) {
+		if (userIds.isEmpty()) {
+			return List.of();
+		}
+		return passages.findByUserIdInAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(userIds, from, until).stream()
+				.sorted(Comparator.comparing(Passage::createdAt).thenComparing(Passage::id).reversed())
+				.map(PassageService::dated)
+				.toList();
+	}
+
+	public Optional<DatedPassage> dated(long passageId) {
+		return passages.findById(passageId).map(PassageService::dated);
+	}
+
+	/** Keeps a passage of the reader's own from their friends, or shares it again. */
+	@Transactional
+	public void setHidden(String userId, long passageId, boolean hidden) {
+		passages.findById(passageId)
+				.filter(passage -> passage.userId().equals(userId))
+				.orElseThrow(() -> ApiError.notFound("PASSAGE_NOT_FOUND"))
+				.hide(hidden);
 	}
 
 	/** Sets how the reader marks a sentence of a passage of their own. */
@@ -217,8 +260,10 @@ public class PassageService {
 		if (collected.isEmpty()) {
 			return;
 		}
-		marks.deleteAll(marks.findByPassageIdIn(collected.stream().map(Passage::id).toList()));
+		List<Long> ids = collected.stream().map(Passage::id).toList();
+		marks.deleteAll(marks.findByPassageIdIn(ids));
 		passages.deleteAll(collected);
+		events.publishEvent(new PassagesRemoved(ids));
 	}
 
 	/** Recognised text arrives with ragged spacing; a passage is kept as one paragraph. */
@@ -260,6 +305,11 @@ public class PassageService {
 
 	private static MarkView view(PassageNote mark) {
 		return new MarkView(mark.sentence(), mark.underlined(), mark.highlighted(), mark.text());
+	}
+
+	private static DatedPassage dated(Passage passage) {
+		return new DatedPassage(passage.id(), passage.userId(), passage.isbn13(), passage.page(), passage.text(),
+				passage.createdAt(), passage.hidden(), passage.clipFile() != null);
 	}
 
 	private static OwnedPassage owned(Passage passage) {

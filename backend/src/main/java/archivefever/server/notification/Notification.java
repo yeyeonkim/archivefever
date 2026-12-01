@@ -40,9 +40,13 @@ class Notification {
 	@Column(name = "swap_id")
 	private Long swapId;
 
-	/** The book of that swap. */
+	/** The book of that swap, or of the passage reacted to. */
 	@Column(length = 13)
 	private String isbn13;
+
+	/** The passage a friend stamped or wrote a line on; null for the other kinds. */
+	@Column(name = "passage_id")
+	private Long passageId;
 
 	/** For a request: how the user answered it, or null while they have not. */
 	@Enumerated(EnumType.STRING)
@@ -56,12 +60,14 @@ class Notification {
 	protected Notification() {
 	}
 
-	Notification(String userId, NotificationService.Kind kind, String actorId, Long swapId, String isbn13, Instant createdAt) {
+	Notification(String userId, NotificationService.Kind kind, String actorId, Long swapId, String isbn13,
+			Long passageId, Instant createdAt) {
 		this.userId = userId;
 		this.kind = kind;
 		this.actorId = actorId;
 		this.swapId = swapId;
 		this.isbn13 = isbn13;
+		this.passageId = passageId;
 		this.createdAt = createdAt;
 	}
 
@@ -83,6 +89,10 @@ class Notification {
 
 	String isbn13() {
 		return isbn13;
+	}
+
+	Long passageId() {
+		return passageId;
 	}
 
 	NotificationService.Answer answer() {

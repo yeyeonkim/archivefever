@@ -21,7 +21,11 @@ public class NotificationService {
 
 	public enum Kind {
 
-		FRIEND_REQUEST, FRIEND_ACCEPTED, FRIEND_DECLINED, SWAP_REQUEST, SWAP_ACCEPTED, SWAP_DECLINED
+		FRIEND_REQUEST, FRIEND_ACCEPTED, FRIEND_DECLINED, SWAP_REQUEST, SWAP_ACCEPTED, SWAP_DECLINED,
+		/** A friend stamped one of the user's passages in the friend feed. */
+		PASSAGE_STAMPED,
+		/** A friend wrote a line under one of the user's passages. */
+		PASSAGE_COMMENTED
 
 	}
 
@@ -41,13 +45,14 @@ public class NotificationService {
 	/**
 	 * A notification as the client shows it.
 	 *
-	 * @param from who sent the request or answered it
-	 * @param book the book of a swap; null for friend requests
+	 * @param from who sent the request, answered it, or reacted
+	 * @param book the book of a swap or of the passage reacted to; null for friend requests
 	 * @param swapId the swap to accept or decline; null for friend requests
 	 * @param state for a request the user was sent: PENDING until they answer it, then
-	 * ACCEPTED or DECLINED; null for news of an answer
+	 * ACCEPTED or DECLINED; null for news of an answer or of a reaction
+	 * @param passageId the passage reacted to; null for the other kinds
 	 */
-	public record View(long id, Kind kind, Person from, NotedBook book, Long swapId, String state) {
+	public record View(long id, Kind kind, Person from, NotedBook book, Long swapId, String state, Long passageId) {
 	}
 
 	/** Old news falls off the end; the requests still open are few. */
@@ -108,8 +113,21 @@ public class NotificationService {
 		notifications.deleteAll(notifications.findByKindAndSwapIdAndAnswerIsNull(Kind.SWAP_REQUEST, swapId));
 	}
 
+	/** A friend stamped one of the user's passages for the first time; changing the stamp is no news. */
+	public void passageStamped(String to, String from, long passageId, String isbn13) {
+		save(to, Kind.PASSAGE_STAMPED, from, null, isbn13, passageId);
+	}
+
+	public void passageCommented(String to, String from, long passageId, String isbn13) {
+		save(to, Kind.PASSAGE_COMMENTED, from, null, isbn13, passageId);
+	}
+
 	private void save(String to, Kind kind, String actor, Long swapId, String isbn13) {
-		notifications.save(new Notification(to, kind, actor, swapId, isbn13, Instant.now()));
+		save(to, kind, actor, swapId, isbn13, null);
+	}
+
+	private void save(String to, Kind kind, String actor, Long swapId, String isbn13, Long passageId) {
+		notifications.save(new Notification(to, kind, actor, swapId, isbn13, passageId, Instant.now()));
 	}
 
 	private View view(Notification notification, UserView actor) {
@@ -119,7 +137,7 @@ public class NotificationService {
 				: new NotedBook(notification.isbn13(),
 						books.cached(notification.isbn13()).map(Book::title).orElse(""));
 		return new View(notification.id(), notification.kind(), new Person(actor.handle(), actor.nickname()), book,
-				notification.swapId(), state);
+				notification.swapId(), state, notification.passageId());
 	}
 
 }

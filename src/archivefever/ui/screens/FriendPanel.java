@@ -12,9 +12,9 @@ import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.util.List;
 
-/** Friend's Archive, Find your friend, a friend's cabinet and Books for Swap. */
+/** Our Diary, Friend's Archive, Find your friend, a friend's cabinet and Books for Swap. */
 public final class FriendPanel extends SocialPanel {
-    private enum View {LIST,FIND,LIBRARY,SWAP}
+    private enum View {DIARY,LIST,FIND,LIBRARY,SWAP}
     private static final int PAGE_SIZE=4, ROW=121, LIST_TOP=116, FIND_TOP=190, FIND_BOTTOM=790;
     private static final int SCROLL_STEP=60, SEARCH_DELAY_MILLIS=250;    private static final int[] BUST_X={26,28,28,26}, BUST_Y={-11,-8,-8,-8}, BUST_SIZE={139,136,136,139};
     private static final Color PILL_MUTED=new Color(0x7A736B);
@@ -37,7 +37,8 @@ public final class FriendPanel extends SocialPanel {
     private final Bookshelf friendShelf=new Bookshelf(List.of(),null);
     private List<Friend> friends=List.of(), results=List.of();
     private Friend openFriend;
-    private View view=View.LIST;
+    private final DiaryPanel diary;
+    private View view=View.DIARY;
     private int page, findScroll;
     private final Timer searchTimer=new Timer(SEARCH_DELAY_MILLIS,e->{if(view==View.FIND)runSearch();});
 
@@ -68,14 +69,29 @@ public final class FriendPanel extends SocialPanel {
         friendShelf.setBounds(shelf.getBounds());
         friendShelf.setTinted(true);
         rows.setOpaque(false);rows.setBounds(0,23,412,894);
-        for(JComponent component:new JComponent[]{search,searchButton,findMore,previous,next,shelf,friendShelf,rows})add(component);
-        showView(View.LIST);
+        // Collecting a sentence is reached from the menu for now; the diary leaves that link out.
+        diary=new DiaryPanel(social,this::openList,this::openFind,null);
+        diary.setBounds(0,0,412,917);
+        for(JComponent component:new JComponent[]{search,searchButton,findMore,previous,next,shelf,friendShelf,rows,diary})add(component);
+        showView(View.DIARY);
     }
 
-    public void reload() {showView(View.LIST);loadFriends();}
+    /** Opens on today's page of the diary. */
+    public void reload() {cancelRequests();showView(View.DIARY);diary.show(null);}
 
     /** Where friends are kept from now on; what the screen was showing came from the old place. */
-    public void setSocial(Social social) {this.social=social;reset();}
+    public void setSocial(Social social) {this.social=social;diary.setSocial(social);reset();}
+
+    /** The day the diary shows, or null before it has loaded. */
+    public java.time.LocalDate diaryDateForTest() {return view==View.DIARY?diary.shownDate():null;}
+
+    public boolean isDiaryBusyForTest() {return diary.isBusyForTest();}
+
+    public void dragDiaryForTest(int dx,boolean letGo) {diary.dragForTest(dx,letGo);}
+
+    public void letGoDiaryForTest() {diary.letGoForTest();}
+
+    public boolean isDiaryTurningForTest() {return diary.isTurningForTest();}
 
     public boolean isBusyForTest() {return isBusy();}
 
@@ -84,7 +100,7 @@ public final class FriendPanel extends SocialPanel {
     public void reset() {
         cancelRequests();search.setText("");searchTimer.stop();
         friends=List.of();results=List.of();friendShelf.setBooks(List.of());openFriend=null;findScroll=0;
-        showView(View.LIST);
+        diary.reset();showView(View.DIARY);
     }
 
     private void loadFriends() {
@@ -93,6 +109,8 @@ public final class FriendPanel extends SocialPanel {
             if(result.isEmpty())setMessage("no friends yet");
         });
     }
+
+    private void openList() {cancelRequests();showView(View.LIST);loadFriends();}
 
     private void openFind() {
         cancelRequests();search.setText("");searchTimer.stop();results=List.of();findScroll=0;
@@ -187,6 +205,12 @@ public final class FriendPanel extends SocialPanel {
 
     private void backToList() {openFriend=null;showView(View.LIST);loadFriends();}
 
+    /** Back from the friend list: the diary, as it was left. */
+    private void backToDiary() {
+        cancelRequests();showView(View.DIARY);
+        if(diary.shownDate()==null)diary.show(null);
+    }
+
     private void showView(View target) {
         setMessage("");
         view=target;page=0;
@@ -194,7 +218,7 @@ public final class FriendPanel extends SocialPanel {
             case LIST->setStatusArea(614,false);
             case LIBRARY->setStatusArea(660,true);
             case SWAP->setStatusArea(442,true);
-            case FIND->{}
+            case FIND,DIARY->{}
         }
         boolean finding=target==View.FIND;
         search.setVisible(finding);searchButton.setVisible(finding);
@@ -202,7 +226,12 @@ public final class FriendPanel extends SocialPanel {
         shelf.setVisible(target==View.SWAP);
         friendShelf.setVisible(target==View.LIBRARY);
         rows.setVisible(target==View.LIST || target==View.FIND);
-        setBackAction(target==View.LIST?null:this::backToList);
+        diary.setVisible(target==View.DIARY);
+        setBackAction(switch(target) {
+            case DIARY->null;
+            case LIST->this::backToDiary;
+            default->this::backToList;
+        });
         showPage(0);
     }
 
@@ -292,6 +321,7 @@ public final class FriendPanel extends SocialPanel {
             case LIST->paintList(g);
             case FIND->paintFind(g);
             case LIBRARY,SWAP->paintShelf(g);
+            case DIARY->{}
         }
     }
 

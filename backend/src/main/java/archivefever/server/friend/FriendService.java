@@ -137,6 +137,15 @@ public class FriendService {
 		return new Person(other.handle(), other.nickname(), Relation.NONE);
 	}
 
+	/** The user ids of the user's friends, in no particular order. */
+	@Transactional(readOnly = true)
+	public List<String> friendIds(String me) {
+		return friendships.findByLowIdOrHighId(me, me).stream()
+				.filter(Friendship::accepted)
+				.map(friendship -> friendship.otherThan(me))
+				.toList();
+	}
+
 	public boolean areFriends(String userId, String otherId) {
 		return between(userId, otherId).filter(Friendship::accepted).isPresent();
 	}
