@@ -105,12 +105,38 @@ public class FeedSmokeTest {
         waitFor("stamp lifted",()->named(app,"내 도장 1")==null && !panel().isDiaryBusyForTest());
         check(shell.feed(yesterday).entries().get(1).myStamp()==null,"pressing yours again lifts it");
 
+        // A line under the friend's sentence.
+        click("한 줄 쓰기 1");waitFor("the line box",()->named(app,"한 줄 입력")!=null);
+        String typed=edt(()->{JTextField box=(JTextField)named(app,"한 줄 입력");box.setText("가".repeat(70));return box.getText();});
+        check(typed.length()==60,"typing stops at 60 letters");
+        String joined=edt(()->{JTextField box=(JTextField)named(app,"한 줄 입력");box.setText("좋다\n정말");return box.getText();});
+        check(joined.equals("좋다 정말"),"a line break becomes a space");
+        snapshot("diary-line.png");
+        edt(()->{((JTextField)named(app,"한 줄 입력")).postActionEvent();return true;});
+        waitFor("line posted",()->named(app,"한 줄 입력")==null && !panel().isDiaryBusyForTest());
+        check(lastComment(shell,yesterday).equals("@sujin 좋다 정말"),"the line is posted");
+        click("한 줄 쓰기 1");waitFor("the line box again",()->named(app,"한 줄 입력")!=null);
+        edt(()->{((JTextField)named(app,"한 줄 입력")).setText("두 번째");shell.failNextRequest();
+            ((JTextField)named(app,"한 줄 입력")).postActionEvent();return true;});
+        waitFor("post failed",()->!panel().isDiaryBusyForTest());
+        check(edt(()->named(app,"한 줄 입력") instanceof JTextField box && box.getText().equals("두 번째")),"a refused line stays to fix");
+        check(lastComment(shell,yesterday).equals("@sujin 좋다 정말"),"nothing posted on failure");
+        edt(()->{JTextField box=(JTextField)named(app,"한 줄 입력");
+            box.getActionMap().get(box.getInputMap().get(KeyStroke.getKeyStroke("ESCAPE"))).actionPerformed(null);return true;});
+        check(edt(()->named(app,"한 줄 입력")==null && named(app,"한 줄 쓰기 1")!=null),"Esc puts the box away");
+
         DemoSocial alone=new DemoSocial(0,DemoBooks.load());
         for(String friend:new String[]{"kimyeyeon","seominji","munsujin","parkgwanjun"})alone.removeFriend(friend);
         edt(()->{panel().setSocial(alone);panel().reload();return true;});
         waitFor("a friendless diary",()->today.equals(panel().diaryDateForTest()) && named(app,"친구 찾기")!=null);
         snapshot("diary-alone.png");
         click("친구 찾기");waitFor("friend search",()->named(app,"친구 검색어")!=null);
+    }
+
+    private static String lastComment(DemoSocial demo,LocalDate day) throws IOException {
+        var comments=demo.feed(day).entries().get(1).comments();
+        var last=comments.get(comments.size()-1);
+        return last.authorHandle()+" "+last.text();
     }
 
     private static FriendPanel panel() {return find(app,FriendPanel.class);}

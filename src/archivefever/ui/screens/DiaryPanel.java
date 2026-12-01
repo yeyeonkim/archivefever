@@ -45,7 +45,7 @@ final class DiaryPanel extends SocialPanel {
     private static final Color HIGHLIGHT=new Color(242,209,107,150), TAPE=new Color(226,212,178,190);
     private static final FontRenderContext MEASURE=new FontRenderContext(null,true,true);
     private static final int RIGHT=392, MEMBER_X=20, MEMBER_Y=76, MEMBER_SIZE=30, MEMBER_STEP=24, LINK_Y=736;
-    private static final int SHEET_WIDTH=BinderPage.sheetSize().width;
+    private static final int SHEET_WIDTH=BinderPage.sheetSize().width, MAX_LINE=60;
 
     private Social social;
     private final Runnable archive;
@@ -60,6 +60,10 @@ final class DiaryPanel extends SocialPanel {
     private final StampTray tray=new StampTray(this::stampChosen,this::stampLifted);
     /** The sentence the open tray is for. */
     private long trayFor=-1;
+    /** One line for a sentence, typed where "+ write a line" was. */
+    private final JTextField line=new JTextField();
+    /** Which sentence of the page the line is being written under; -1 for none. */
+    private int editing=-1;
     private DiaryPage page;
     private LocalDate wanted;
 
@@ -77,6 +81,7 @@ final class DiaryPanel extends SocialPanel {
         findFriend.addActionListener(e->searchFriends.run());
         archiveSentence=link("archive a sentence","문장 모으기",0,0,190,24,typewriter(16),AppColors.INK);
         if(archive!=null)archiveSentence.addActionListener(e->archive.run());
+        setUpLine();
         binder.setBounds(4,116,404,596);
         binder.setContent(sheet);
         sheet.setLayout(null);
@@ -95,7 +100,7 @@ final class DiaryPanel extends SocialPanel {
         request("loading...",()->social.feed(date),loaded->{
             // The same day loaded again, after a stamp or a line, stays where the reader was.
             boolean sameDay=page!=null && page.date().equals(loaded.date());
-            page=loaded;sheet.rebuild();
+            page=loaded;editing=-1;sheet.rebuild();
             if(!sameDay)binder.scrollTo(0);
             refreshLinks();loadClips(loaded);repaint();
         });
@@ -106,6 +111,52 @@ final class DiaryPanel extends SocialPanel {
         if(page==null)return;
         LocalDate day=page.date();
         request(doing,work,done->show(day));
+    }
+
+    private void setUpLine() {
+        line.setFont(AppFonts.body(13));line.setForeground(AppColors.INK);line.setCaretColor(AppColors.INK);
+        line.setOpaque(false);line.setBorder(null);
+        line.getAccessibleContext().setAccessibleName("한 줄 입력");
+        // One line, as long as a comment may be: a line break becomes a space, and typing stops at the limit.
+        ((javax.swing.text.AbstractDocument)line.getDocument()).setDocumentFilter(new javax.swing.text.DocumentFilter() {
+            @Override public void insertString(FilterBypass bypass,int at,String text,javax.swing.text.AttributeSet style)
+                    throws javax.swing.text.BadLocationException {replace(bypass,at,0,text,style);}
+            @Override public void replace(FilterBypass bypass,int at,int length,String text,javax.swing.text.AttributeSet style)
+                    throws javax.swing.text.BadLocationException {
+                String added=text==null?"":text.replaceAll("[\r\n]+"," ");
+                String now=bypass.getDocument().getText(0,bypass.getDocument().getLength());
+                int room=MAX_LINE-(now.codePointCount(0,now.length())-now.substring(at,at+length).codePointCount(0,length));
+                if(added.codePointCount(0,added.length())>room)
+                    added=room<=0?"":added.substring(0,added.offsetByCodePoints(0,room));
+                bypass.replace(at,length,added,style);
+            }
+        });
+        line.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            public void insertUpdate(javax.swing.event.DocumentEvent e) {sheet.repaint();}
+            public void removeUpdate(javax.swing.event.DocumentEvent e) {sheet.repaint();}
+            public void changedUpdate(javax.swing.event.DocumentEvent e) {sheet.repaint();}
+        });
+        line.addActionListener(e->postLine());
+        line.getInputMap().put(KeyStroke.getKeyStroke("ESCAPE"),"cancel-line");
+        line.getActionMap().put("cancel-line",new AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) {cancelLine();}
+        });
+    }
+
+    private void startLine(int index) {
+        if(isBusy())return;
+        tray.close();editing=index;line.setText("");sheet.rebuild();
+        line.requestFocusInWindow();
+    }
+
+    private void cancelLine() {editing=-1;sheet.rebuild();}
+
+    /** Posts the line; one that is refused stays in the box, to fix and post again. */
+    private void postLine() {
+        if(page==null || editing<0 || editing>=page.entries().size() || isBusy())return;
+        long passage=page.entries().get(editing).passageId();
+        String text=line.getText();
+        change("posting...",()->{social.comment(passage,text);return null;});
     }
 
     private void openTray(DiaryEntry entry,Point at) {
@@ -213,6 +264,9 @@ final class DiaryPanel extends SocialPanel {
         return CLOCK.format(at.atZone(ZONE));
     }
 
+    /** The user as their comments show them: the first on the member row. */
+    private String myName() {return page==null || page.members().isEmpty()?"":bare(page.members().get(0).handle());}
+
     private static String bare(String handle) {return handle.startsWith("@")?handle.substring(1):handle;}
 
     /** The text cut to lines no wider than the width, at most that many; the last ends in "…" if cut. */
@@ -247,7 +301,9 @@ final class DiaryPanel extends SocialPanel {
     /** The paper on the binder: the day's sentences, or a word on why there are none. */
     private final class Sheet extends JComponent {
         private static final int AUTHOR=25, CARD_TOP=33, CLIP_HEIGHT=126, TEXT_HEIGHT=115, STAMP=38;
-        private static final int COMMENT_LINE=26, ENTRY_GAP=22, BOTTOM_ROOM=40;
+        private static final int COMMENT_LINE=26, ENTRY_GAP=22, BOTTOM_ROOM=40, INPUT_ROOM=20;
+        private static final int LINE_COUNT_X=231, LINE_POST_X=266;
+        private static final Color LINE_BOX=new Color(28,36,69,140);
         private final List<Integer> tops=new ArrayList<>();
         private int height=BinderPage.sheetSize().height;
 
@@ -303,13 +359,22 @@ final class DiaryPanel extends SocialPanel {
             for(int i=0;i<entry.stamps().size();i++)
                 if(entry.stamps().get(i).mine())add(hit("내 도장 "+index,xs[i],row,STAMP,STAMP,()->openTray(entry,under)));
             add(hit("도장 찍기 "+index,xs[xs.length-1]-3,row+7,56,24,()->openTray(entry,under)));
+            int write=writeRow(entry,top);
+            if(editing==index) {
+                int start=23+Math.round(new TextLayout(myName()+":",AppFonts.body(13.4f),MEASURE).getAdvance())+6;
+                line.setBounds(start,write-2,LINE_COUNT_X-6-start,22);add(line);
+                add(hit("한 줄 남기기",LINE_POST_X-2,write-3,36,24,DiaryPanel.this::postLine));
+            } else add(hit("한 줄 쓰기 "+index,20,write-5,100,24,()->startLine(index)));
         }
+
+        private int writeRow(DiaryEntry entry,int top) {return stampRow(entry,top)+STAMP+10+entry.comments().size()*COMMENT_LINE;}
 
         private int cardHeight(DiaryEntry entry) {return entry.hasClip()?CLIP_HEIGHT:TEXT_HEIGHT;}
 
         private int entryHeight(DiaryEntry entry) {
             // Author, card, stamp row, the comments, and "+ write a line".
-            return CARD_TOP+cardHeight(entry)+8+STAMP+10+entry.comments().size()*COMMENT_LINE+18;
+            return CARD_TOP+cardHeight(entry)+8+STAMP+10+entry.comments().size()*COMMENT_LINE+18
+                    +(page.entries().indexOf(entry)==editing?INPUT_ROOM:0);
         }
 
         @Override protected void paintComponent(Graphics graphics) {
@@ -361,8 +426,19 @@ final class DiaryPanel extends SocialPanel {
                 drawText(g,text,fitted(g,text,words,SHEET_WIDTH-30),AppColors.INK,23,y,false);
                 y+=COMMENT_LINE;
             }
-            drawText(g,"+ write a line",label,AppColors.LIGHT_BROWN,23,y,false);
-            g.setColor(AppColors.LIGHT_BROWN);g.fillRect(14,threadTop,1,y+14-threadTop);
+            int threadBottom=y+14;
+            if(index==editing) {
+                // Who writes, the box, how many letters are left to use, and how to post.
+                drawText(g,myName()+":",words,AppColors.INK,23,y,false);
+                g.setColor(LINE_BOX);g.setStroke(new BasicStroke(1f));g.drawRect(20,y-4,SHEET_WIDTH-24,24);
+                String typed=DiaryPanel.this.line.getText();
+                String used=typed.codePointCount(0,typed.length())+"/"+MAX_LINE;
+                drawText(g,used,typewriter(10.1f),AppColors.LIGHT_BROWN,LINE_COUNT_X,y+5,false);
+                drawText(g,"post",typewriter(14),AppColors.INK,LINE_POST_X,y+2,false);
+                drawText(g,"one line · no line breaks · Enter to post",typewriter(10.1f),AppColors.LIGHT_BROWN,23,y+27,false);
+                threadBottom=y+38;
+            } else drawText(g,"+ write a line",label,AppColors.LIGHT_BROWN,23,y,false);
+            g.setColor(AppColors.LIGHT_BROWN);g.fillRect(14,threadTop,1,threadBottom-threadTop);
         }
 
         /** The picture of the picked lines on white, slightly askew, held by two strips of tape. */
