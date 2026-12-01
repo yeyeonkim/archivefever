@@ -41,33 +41,37 @@ public class AddBookFlowSmokeTest {
         }
         AtomicInteger sounds=new AtomicInteger();
         SwingUtilities.invokeAndWait(()->{try{
-            AppShell app=new AppShell(sounds::incrementAndGet);app.setSize(412,917);layout(app);
+            AppShell app=new AppShell(sounds::incrementAndGet);
+            app.setEmbedded(true); // Exercise the host-managed scan flow without a physical webcam.
+            app.setSize(412,917);layout(app);
             find(app,KakaoLoginButton.class).doClick(0);app.navigate(Destination.ADD_BOOK);layout(app);
             preview(app,"addbook");
-            Component target=SwingUtilities.getDeepestComponentAt(app,205,739);
-            require(target==button(app,"도서 스캔"),"Scan hit area");
+            JButton scan=button(app,"도서 스캔");
+            require(scan!=null,"Book scan button exists");
+            Point center=SwingUtilities.convertPoint(scan,scan.getWidth()/2,scan.getHeight()/2,app);
+            require(SwingUtilities.getDeepestComponentAt(app,center.x,center.y)==scan,"Scan hit area");
             int books=find(app,Bookshelf.class).getComponentCount();
-            button(app,"도서 스캔").doClick(0);layout(app);preview(app,"scan-confirmation");
+            scan.doClick(0);layout(app);preview(app,"scan-confirmation");
             ScanConfirmationPopup popup=find(app,ScanConfirmationPopup.class);
             require(sounds.get()==1 && popup.isVisible(),"Scan plays sound and opens confirmation");
             require(popup.resultArea().getComponentCount()==0,"API area is empty");
             require(!button(app,"스캔한 도서 추가").isEnabled(),"Cannot add a nonexistent API result");
-            button(app,"도서 스캔").doClick(0);require(sounds.get()==1,"No duplicate scan behind modal");
+            scan.doClick(0);require(sounds.get()==1,"No duplicate scan behind modal");
             require(SwingUtilities.getDeepestComponentAt(app,45,865)==popup,"Modal blocks navigation");
             button(app,"스캔한 도서 추가").doClick(0);
             require(popup.isVisible() && find(app,Bookshelf.class).getComponentCount()==books,"No fake book added");
             button(app,"스캔 다시 하기").doClick(0);
             require(!popup.isVisible() && app.currentDestination()==Destination.ADD_BOOK,"No returns to scan");
-            button(app,"도서 스캔").doClick(0);require(sounds.get()==2,"Rescan sound");
+            scan.doClick(0);require(sounds.get()==2,"Rescan sound");
             popup.getActionMap().get("dismiss").actionPerformed(new ActionEvent(app,0,"dismiss"));
             require(!popup.isVisible(),"Escape dismisses");
-            button(app,"도서 스캔").doClick(0);app.navigate(Destination.MENU);
+            scan.doClick(0);app.navigate(Destination.MENU);
             require(!popup.isVisible(),"Leaving add book clears modal");
             app.navigate(Destination.ADD_BOOK);
             ScaledAppView scaled=new ScaledAppView(app,.65);scaled.setSize(scaled.getPreferredSize());layout(scaled);
-            click(scaled,205,739);require(popup.isVisible() && sounds.get()==4,"Scaled scan and sound");
+            click(scaled,center.x,center.y);require(popup.isVisible() && sounds.get()==4,"Scaled scan and sound");
             click(scaled,145,540);require(!popup.isVisible(),"Scaled no button");
-            click(scaled,205,739);click(scaled,10,10);require(!popup.isVisible(),"Scaled backdrop dismiss");
+            click(scaled,center.x,center.y);click(scaled,10,10);require(!popup.isVisible(),"Scaled backdrop dismiss");
             System.out.println("PASS: shutter WAV conversion, scan, sound callback, empty camera/API shell, modal, retry, no fake book, scaled input");
         }catch(Exception e){throw new RuntimeException(e);}});
     }

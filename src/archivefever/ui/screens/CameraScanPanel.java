@@ -6,7 +6,7 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 
-/** Visual camera shell. No device access, preview, recognition or network request. */
+/** Camera preview and photo selection shared by the scan screens. */
 public class CameraScanPanel extends JPanel {
     /**
      * The opening of the camera illustration's display, in design coordinates. A host with a
@@ -16,12 +16,14 @@ public class CameraScanPanel extends JPanel {
     public static final int DISPLAY_CORNER=8;
     private final BufferedImage wallpaper=AppTheme.image("images/addbook/wallpaper.png");
     private final BufferedImage camera=AppTheme.image("images/addbook/camera-frame.png");
-    private final JLabel title=new JLabel("",SwingConstants.CENTER);
     private final JButton primaryAction;
 
     protected CameraScanPanel(String heading,String accessibleName,Runnable onScan){
+        addHierarchyListener(event->{
+            if((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED)!=0)syncCamera();
+        });
         setLayout(null);setBackground(Color.BLACK);
-        title.setText(heading);
+        JLabel title=new JLabel(heading,SwingConstants.CENTER);
         title.setBounds(20,25,372,45);title.setFont(AppFonts.heading(36));title.setForeground(AppColors.BROWN);add(title);
         JButton scan=textAction("scan.",accessibleName,onScan);
         primaryAction=scan;add(scan);layoutActions();
@@ -47,13 +49,37 @@ public class CameraScanPanel extends JPanel {
         button.setContentAreaFilled(false);button.setFocusPainted(false);
         button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         button.getAccessibleContext().setAccessibleName(accessibleName);
-        button.addActionListener(e->action.run());
+        button.addActionListener(ignored->action.run());
         return button;
+    }
+    private archivefever.host.DesktopWebcam webcam;
+    private boolean cameraEnabled;
+    private final Timer refresh=new Timer(100,ignored->repaint(DISPLAY));
+    public void setPreviewEnabled(boolean enabled){
+        cameraEnabled=enabled;
+        syncCamera();
+    }
+    private void syncCamera(){
+        if(cameraEnabled && isShowing() && uploaded==null){
+            if(webcam==null){webcam=new archivefever.host.DesktopWebcam();refresh.start();}
+        }else if(webcam!=null){
+            refresh.stop();webcam.close();webcam=null;paintedFrame=null;
+        }
+    }
+    private archivefever.host.DesktopWebcam.Frame paintedFrame;
+    public byte[] snapshot(){
+        if(paintedFrame!=null && webcam!=null && webcam.latest()!=null)return paintedFrame.jpeg();
+        JOptionPane.showMessageDialog(this,webcam==null?"Check the camera preview.":webcam.status());
+        return null;
+    }
+    /** Whether no photo can come from the camera: none is running, or it stopped before giving a frame. */
+    public boolean cameraUnavailable(){
+        return webcam==null || (webcam.latest()==null && webcam.stopped());
     }
     private JButton upload;
     private BufferedImage uploaded;
     public void addUploadAction(Runnable action){
-        upload=textAction("upload.","이미지 업로드",action);
+        upload=textAction("upload.","Upload image",action);
         upload.setFont(primaryAction.getFont());
         add(upload);
         layoutActions();
@@ -80,20 +106,27 @@ public class CameraScanPanel extends JPanel {
     private java.nio.file.Path photoPath;
     protected java.nio.file.Path selectedPhotoPath(){return photoPath;}
     public BufferedImage selectedPhoto(){return uploaded;}
-    public void clearPhoto(){uploaded=null;photoPath=null;repaint();}
+    public void clearPhoto(){uploaded=null;photoPath=null;syncCamera();repaint();}
+    public boolean displayCapture(byte[] jpeg){
+        try{
+            var image=javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(jpeg));
+            if(image==null)throw new java.io.IOException();
+            uploaded=image;photoPath=null;syncCamera();repaint();return true;
+        }catch(java.io.IOException ex){JOptionPane.showMessageDialog(this,"Could not read the captured photo.");return false;}
+    }
     public boolean choosePhoto(){
         JFileChooser picker=new JFileChooser();
-        picker.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("사진 (JPEG, PNG)", "jpg","jpeg","png"));
+        picker.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Photos (JPEG, PNG)", "jpg","jpeg","png"));
         if(picker.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION)return false;
         try{
             BufferedImage image=javax.imageio.ImageIO.read(picker.getSelectedFile());
             if(image==null)throw new java.io.IOException();
-            uploaded=image;
+            uploaded=image;syncCamera();
             photoPath=picker.getSelectedFile().toPath().toAbsolutePath();
             repaint();
             return true;
         }catch(java.io.IOException e){
-            JOptionPane.showMessageDialog(this,"사진을 열 수 없어요.");
+            JOptionPane.showMessageDialog(this,"Could not open the photo.");
             return false;
         }
     }
@@ -115,6 +148,17 @@ public class CameraScanPanel extends JPanel {
         // Blank camera preview instead of the reference design's example book photo.
         g.setColor(Color.BLACK);g.fillRect(29,138,347,501);
         g.drawImage(camera,-197,80,806,650,null);
+        if(webcam!=null && uploaded==null){
+            paintedFrame=webcam.latest();
+            if(paintedFrame!=null){
+                g.clip(new java.awt.geom.RoundRectangle2D.Double(DISPLAY.x,DISPLAY.y,DISPLAY.width,DISPLAY.height,16,16));
+                g.drawImage(paintedFrame.image(),DISPLAY.x,DISPLAY.y,DISPLAY.width,DISPLAY.height,null);
+            }else{
+                g.setColor(Color.WHITE);g.setFont(AppFonts.body(13));
+                String status=webcam.status();
+                g.drawString(status,DISPLAY.x+(DISPLAY.width-g.getFontMetrics().stringWidth(status))/2,DISPLAY.y+DISPLAY.height/2);
+            }
+        }
         if(uploaded!=null){
             g.clip(new java.awt.geom.RoundRectangle2D.Double(DISPLAY.x,DISPLAY.y,DISPLAY.width,DISPLAY.height,16,16));
             Rectangle bounds=photoBounds();

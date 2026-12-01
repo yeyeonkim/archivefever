@@ -36,7 +36,9 @@ public class SentenceScanFlowSmokeTest {
     public static void main(String[]args)throws Exception{
         AtomicInteger sounds=new AtomicInteger();
         SwingUtilities.invokeAndWait(()->{try{
-            AppShell app=new AppShell(sounds::incrementAndGet,()->{});ScaledAppView view=new ScaledAppView(app,.65);
+            AppShell app=new AppShell(sounds::incrementAndGet,()->{});
+            app.setEmbedded(true); // Exercise the host-managed scan flow without a physical webcam.
+            ScaledAppView view=new ScaledAppView(app,.65);
             view.setSize(view.getPreferredSize());layout(view);find(app,KakaoLoginButton.class).doClick(0);layout(view);
             // First actual book label -> what's next -> sentence scan.
             click(view,30,130);
@@ -47,8 +49,11 @@ public class SentenceScanFlowSmokeTest {
             require(!find(app,BookSelectionPopup.class).isVisible() && sounds.get()==0,"Entering camera does not play shutter");
             String selectedId=panel.selectedBook().id();
             preview(app,"sentence-camera");
-            require(SwingUtilities.getDeepestComponentAt(app,205,739)==button(app,"문장 촬영"),"Scan hit area");
-            click(view,205,739);layout(view);preview(app,"sentence-selection");
+            JButton scan=button(app,"문장 촬영");
+            require(scan!=null,"Sentence scan button exists");
+            Point center=SwingUtilities.convertPoint(scan,scan.getWidth()/2,scan.getHeight()/2,app);
+            require(SwingUtilities.getDeepestComponentAt(app,center.x,center.y)==scan,"Scan hit area");
+            click(view,center.x,center.y);layout(view);preview(app,"sentence-selection");
             require(sounds.get()==1 && panel.isCaptured() && panel.selectedBook().id().equals(selectedId),"One shutter and review for same book");
             JButton save=button(app,"문장 저장");
             require(save!=null && !save.isEnabled(),"OCR/save deliberately unavailable");

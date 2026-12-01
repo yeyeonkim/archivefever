@@ -79,6 +79,7 @@ public final class WebMain {
                 @Override protected JRootPane createRootPane() {return new BufferedRootPane();}
             };
             frame.setUndecorated(true);
+            app.releaseSoundsWith(frame);
             frame.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
             frame.setContentPane(stage);
             Rectangle display=frame.getGraphicsConfiguration().getBounds();

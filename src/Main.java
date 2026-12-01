@@ -15,6 +15,7 @@ public class Main {
             archivefever.app.Backend.attachDesktop(app);
             ScaledAppView view = new ScaledAppView(app, 1);
             frame.setContentPane(view);
+            app.releaseSoundsWith(frame);
             frame.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
             frame.setResizable(false);
 

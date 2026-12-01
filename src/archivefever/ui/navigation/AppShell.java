@@ -58,21 +58,35 @@ public final class AppShell extends JPanel {
     private ReadingPanel readingPanel;
     private Timer readingTransition;
 
-    public AppShell(){this(new SoundPlayer("sounds/camera-shutter-click-07.wav")::play,
-            new SoundPlayer("sounds/mixkit-cooking-bell-ding-1791.wav")::play);}
+    private final java.util.List<SoundPlayer> ownedSounds=new java.util.ArrayList<>();
 
-    public AppShell(Runnable shutterSound){
-        this(shutterSound,new SoundPlayer("sounds/mixkit-cooking-bell-ding-1791.wav")::play);
+    private Runnable sound(Runnable supplied,String resource){
+        if(supplied!=null)return supplied;
+        SoundPlayer player=new SoundPlayer(resource);
+        ownedSounds.add(player);
+        return player::play;
     }
 
-    public AppShell(Runnable shutterSound,Runnable notificationSound){
-        this(shutterSound,notificationSound,new SoundPlayer("sounds/mixkit-scissors-cutting-paper-2378.wav")::play);
+    public void releaseSoundsWith(JFrame frame){
+        frame.addWindowListener(new java.awt.event.WindowAdapter(){
+            @Override public void windowClosing(java.awt.event.WindowEvent event){release();}
+            @Override public void windowClosed(java.awt.event.WindowEvent event){release();}
+            private void release(){
+                addBookPanel.setPreviewEnabled(false);
+                sentenceScanPanel.setPreviewEnabled(false);
+                ownedSounds.forEach(SoundPlayer::close);
+                ownedSounds.clear();
+            }
+        });
     }
 
+    public AppShell(){this(null,null,null);}
+    public AppShell(Runnable shutterSound){this(shutterSound,null,null);}
+    public AppShell(Runnable shutterSound,Runnable notificationSound){this(shutterSound,notificationSound,null);}
     public AppShell(Runnable shutterSound,Runnable notificationSound,Runnable editSound) {
-        this.editSound=java.util.Objects.requireNonNull(editSound);
-        this.shutterSound=java.util.Objects.requireNonNull(shutterSound);
-        this.notificationSound=java.util.Objects.requireNonNull(notificationSound);
+        this.editSound=sound(editSound,"sounds/mixkit-scissors-cutting-paper-2378.wav");
+        this.shutterSound=sound(shutterSound,"sounds/camera-shutter-click-07.wav");
+        this.notificationSound=sound(notificationSound,"sounds/mixkit-cooking-bell-ding-1791.wav");
         setLayout(null);
         setPreferredSize(new Dimension(AppTheme.WIDTH,AppTheme.HEIGHT));
         content.setBounds(0,0,412,917);
@@ -130,6 +144,8 @@ public final class AppShell extends JPanel {
         dismissMenuPopups();dismissScanConfirmation();selectionPopup.setVisible(false);menuPanel.resetHover();
         sentenceScanPanel.reset();readingRequest=null;
         bookSearching=false;bookSearchPanel.reset();
+        addBookPanel.setPreviewEnabled(destination==Destination.ADD_BOOK && useDesktopCamera());
+        sentenceScanPanel.setPreviewEnabled(false);
         currentDestination=destination;
         screens.show(content,destination.name());
         if(destination==Destination.FRIEND)friendPanel.reload();
@@ -143,6 +159,7 @@ public final class AppShell extends JPanel {
         if(!loggedIn || currentDestination!=Destination.ARCHIVE)return;
         dismissMenuPopups();dismissScanConfirmation();selectionPopup.setVisible(false);readingRequest=null;
         sentenceScanPanel.setBook(book);
+        sentenceScanPanel.setPreviewEnabled(useDesktopCamera());
         screens.show(content,"sentence-scan");
         navigation.setDestination(Destination.ARCHIVE);navigation.setSentenceCaptureLayout(true);navigation.setVisible(true);
         sentenceScanPanel.requestFocusInWindow();repaint();
@@ -177,6 +194,16 @@ public final class AppShell extends JPanel {
             else if(library!=null)library.savePassage();
             return;
         }
+        // Connected, the desktop can always take the passage typed in, as it did before it had a camera:
+        // when no photo can be taken (no camera, no FFmpeg), "save." then asks for it.
+        boolean typeInstead=library!=null && sentenceScanPanel.cameraUnavailable();
+        if(useDesktopCamera() && !typeInstead){
+            byte[] photo=sentenceScanPanel.snapshot();
+            if(photo!=null && sentenceScanPanel.displayCapture(photo)){
+                shutterSound.run();sentenceScanPanel.recognizePhoto(photo,library!=null);
+            }
+            return;
+        }
         shutterSound.run();sentenceScanPanel.showCaptured();repaint();
         if(library!=null)library.pageCaptured();
     }
@@ -190,23 +217,37 @@ public final class AppShell extends JPanel {
     /** A collected passage has been saved: the book's reading page shows it among the others. */
     private void showCollected(BookSpine book){navigate(Destination.ARCHIVE);openReading(book);}
 
+    private boolean useDesktopCamera(){return !embedded && (library==null || library.usesDesktopCamera());}
     private void scanBook(boolean upload){
         if(!loggedIn || currentDestination!=Destination.ADD_BOOK || scanPopup.isVisible())return;
         if(upload && library==null){
-            if(addBookPanel.choosePhoto())
+            if(addBookPanel.choosePhoto()){
                 JOptionPane.showMessageDialog(this,"사진을 선택했어요. 도서를 찾으려면 서버 연결이 필요해요.");
+                addBookPanel.clearPhoto();
+            }
             return;
         }
+        byte[] photo=null;
+        if(!upload && useDesktopCamera()){
+            photo=addBookPanel.snapshot();
+            if(photo==null || !addBookPanel.displayCapture(photo))return;
+            if(library==null){
+                shutterSound.run();
+                JOptionPane.showMessageDialog(this,"촬영했어요. 도서를 찾으려면 서버 연결이 필요해요.");addBookPanel.clearPhoto();return;
+            }
+        }
+        addBookPanel.setPreviewEnabled(false);
         scanPopup.resetResult();
         if(!upload)shutterSound.run();
         scanPopup.setVisible(true);scanPopup.requestFocusInWindow();repaint();
-        if(library!=null)library.scanStarted(upload);
+        if(library!=null)library.scanStarted(upload,photo);
     }
     private void dismissScanConfirmation(){
         if(library!=null)library.cancel();
         boolean reviewing=scanPopup.isVisible();
         scanPopup.setVisible(false);addBookPanel.clearPhoto();repaint();
         // Back from reviewing a scan to the camera screen: the live preview returns. The search has no camera.
+        if(reviewing && currentDestination==Destination.ADD_BOOK && !bookSearching)addBookPanel.setPreviewEnabled(useDesktopCamera());
         if(reviewing && library!=null && currentDestination==Destination.ADD_BOOK && !bookSearching)library.cameraScreen(true);
     }
     /** The other way to add a book: by its title, for a book whose barcode is not to hand. */
@@ -299,10 +340,6 @@ public final class AppShell extends JPanel {
 
     public boolean isExpandedMode() {return readingPanel!=null && readingPanel.isExpandedMode();}
 
-    public void setExpandedMode(boolean expanded) {
-        if(readingPanel!=null) readingPanel.setExpandedMode(expanded);
-    }
-
     public boolean isReadingTransitionRunning() {
         return readingTransition!=null && readingTransition.isRunning();
     }
@@ -340,15 +377,6 @@ public final class AppShell extends JPanel {
 
     public static boolean expandedModeForWidth(int contentWidth,int threshold) {
         return contentWidth>=threshold;
-    }
-
-    public static int expandedWidthThreshold(JFrame frame) {
-        Insets insets=frame.getInsets();
-        int expandedWidth=readingWindowSize(frame,true).width-insets.left-insets.right;
-        int portraitWidth=readingWindowSize(frame,false).width-insets.left-insets.right;
-        if(expandedWidth<=portraitWidth+1) return Integer.MAX_VALUE;
-        // A small deliberate horizontal resize opens the book immediately.
-        return Math.min(expandedWidth,portraitWidth+12);
     }
 
     public boolean expandedModeAfterResize(JFrame frame) {
