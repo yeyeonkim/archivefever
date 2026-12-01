@@ -238,6 +238,30 @@ class FeedFlowTests {
 				.isEqualTo(400);
 	}
 
+	@Test
+	void theCalendarCountsWhatTheViewerCanRead() {
+		RestClient writer = friendsWith("ca1", "cb1");
+		RestClient friend = SignedIn.client(port, "cb1");
+		collect(writer, "ca1", "첫 문장.");
+		hide(writer, collect(writer, "ca1", "숨긴 문장."), true);
+		collect(friend, "cb1", "친구 문장.");
+		String month = today().toString().substring(0, 7);
+
+		assertThat(days(writer, "/api/feed/days?month=" + month))
+				.containsExactly(Map.of("date", today().toString(), "count", 3));
+		assertThat(days(friend, "/api/feed/days?month=" + month))
+				.containsExactly(Map.of("date", today().toString(), "count", 2));
+		assertThat(days(friend, "/api/feed/days?month=2020-01")).isEmpty();
+		assertThat(friend.get().uri("/api/feed/days?month=Dec").retrieve().toBodilessEntity().getStatusCode().value())
+				.isEqualTo(400);
+
+		assertThat(days(friend, "/api/feed/recent?limit=4"))
+				.containsExactly(Map.of("date", today().toString(), "count", 2));
+		assertThat(days(SignedIn.client(port, "cc1"), "/api/feed/recent")).isEmpty();
+		assertThat(friend.get().uri("/api/feed/recent?limit=0").retrieve().toBodilessEntity().getStatusCode().value())
+				.isEqualTo(400);
+	}
+
 	/** Signs both in and makes them friends; returns the first one's client. */
 	private RestClient friendsWith(String name, String friend) {
 		RestClient client = SignedIn.client(port, name);
@@ -269,6 +293,12 @@ class FeedFlowTests {
 				: client.get().uri("/api/feed?date={date}", date)).retrieve().toEntity(OBJECT);
 		assertThat(page.getStatusCode().value()).isEqualTo(200);
 		return page.getBody();
+	}
+
+	private static List<Map<String, Object>> days(RestClient client, String path) {
+		ResponseEntity<List<Map<String, Object>>> days = client.get().uri(path).retrieve().toEntity(LIST);
+		assertThat(days.getStatusCode().value()).isEqualTo(200);
+		return days.getBody();
 	}
 
 	@SuppressWarnings("unchecked")

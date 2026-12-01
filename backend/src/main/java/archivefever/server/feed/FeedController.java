@@ -4,6 +4,8 @@ import archivefever.server.passage.PassageService;
 import archivefever.server.user.CurrentUser;
 import archivefever.server.web.ApiError;
 import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.List;
 import java.time.format.DateTimeParseException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -49,6 +51,23 @@ class FeedController {
 	@GetMapping
 	FeedService.Page page(@RequestParam(required = false) String date) {
 		return feed.page(user.id(), date == null ? null : day(date));
+	}
+
+	/** The days of a month (YYYY-MM) with something to read, for the calendar. */
+	@GetMapping("/days")
+	List<FeedService.Day> days(@RequestParam String month) {
+		try {
+			return feed.days(user.id(), YearMonth.parse(month));
+		}
+		catch (DateTimeParseException unreadable) {
+			throw ApiError.badRequest("INVALID_MONTH");
+		}
+	}
+
+	/** The latest days with something to read, newest first. */
+	@GetMapping("/recent")
+	List<FeedService.Day> recent(@RequestParam(defaultValue = "4") int limit) {
+		return feed.recent(user.id(), limit);
 	}
 
 	/** Sets the signed-in user's stamp on a passage, replacing the one they pressed before. */

@@ -11,6 +11,7 @@ import archivefever.server.user.UserService.UserView;
 import archivefever.server.web.ApiError;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -22,6 +23,7 @@ import java.util.Map;
 import java.util.NavigableSet;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 import org.springframework.context.event.EventListener;
@@ -82,6 +84,13 @@ public class FeedService {
 	 */
 	public record Page(LocalDate date, LocalDate newer, LocalDate older, List<Member> members, List<Entry> entries) {
 	}
+
+	/** A day of the calendar, or of the recent pages, and how many passages there are to read on it. */
+	public record Day(LocalDate date, int count) {
+	}
+
+	/** The recent pages list is short; this keeps a request from asking for the whole history. */
+	public static final int MAX_RECENT = 10;
 
 	/** A comment is one short line, like a note in the margin. */
 	public static final int MAX_COMMENT_LENGTH = 60;
@@ -163,6 +172,30 @@ public class FeedService {
 				.toList();
 		return new Page(day, nearestAfter(days, day, today), nearestBefore(days, day), members,
 				entries(viewer, new HashSet<>(circle), ofDay, people));
+	}
+
+	/** The days of a month with something for the viewer to read, in order, with how much. */
+	@Transactional(readOnly = true)
+	public List<Day> days(String viewer, YearMonth month) {
+		return counted(visibleSince(viewer, circle(viewer), month.atDay(1), month.atEndOfMonth()), false);
+	}
+
+	/** The latest days with something for the viewer to read, newest first. */
+	@Transactional(readOnly = true)
+	public List<Day> recent(String viewer, int limit) {
+		if (limit < 1 || limit > MAX_RECENT) {
+			throw ApiError.badRequest("INVALID_LIMIT");
+		}
+		LocalDate today = dayOf(Instant.now());
+		return counted(visibleSince(viewer, circle(viewer), today.minusDays(DAYS_KEPT_IN_VIEW), today), true)
+				.stream().limit(limit).toList();
+	}
+
+	private static List<Day> counted(List<DatedPassage> seen, boolean newestFirst) {
+		TreeMap<LocalDate, Integer> counts = new TreeMap<>();
+		seen.forEach(passage -> counts.merge(dayOf(passage.createdAt()), 1, Integer::sum));
+		return (newestFirst ? counts.descendingMap() : counts).entrySet().stream()
+				.map(day -> new Day(day.getKey(), day.getValue())).toList();
 	}
 
 	/** The viewer, then their friends in the order they became friends. */
