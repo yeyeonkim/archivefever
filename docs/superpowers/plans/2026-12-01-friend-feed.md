@@ -455,6 +455,8 @@ check(hasText(frame, "Hidden from friends"), "failed share rolls back");
 
 ### Task 10: Flutter에서 사진과 고른 줄 보내기
 
+> **2026-12-01: 하지 않기로 함.** 폰은 지금처럼 글만 보내고, 피드 카드는 사진 없는 카드로만 나온다. 서버의 사진 자르기(Task 5)는 그대로 두어, 나중에 폰에서 `photo`와 `lines`만 보내면 바로 쓸 수 있다.
+
 > 시작 전에 팀원에게 `shell_screen.dart`를 고친다고 알린다.
 
 **Files:**
