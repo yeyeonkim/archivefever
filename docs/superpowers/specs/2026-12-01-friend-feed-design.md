@@ -178,7 +178,7 @@ Figma는 3D 회전과 세로 띠 9개로 휘어진 종이를 만들었지만 Swi
 - **모델:** `DiaryPage`, `DiaryEntry`, `StampCount`, `DiaryComment` 레코드. `Notice.Kind`에 `PASSAGE_STAMPED`, `PASSAGE_COMMENTED` 추가. 영어 메시지는 " stamped your sentence." / " wrote a line on your sentence.".
 - **FriendPanel:**
   - `View`에 `DIARY` 추가, 친구 화면의 기본 화면으로 둔다.
-  - 기존 친구 목록과 찾기는 멤버 흉상 줄을 누르면 열린다 (내 판단).
+  - 기존 친구 목록으로 가는 입구 (12/1 결정): 머리말의 멤버 흉상 줄 오른쪽 끝에 `friends ›` 글자 링크 (typewriter 15, 잉크색). 흉상 줄 자체를 눌러도 같은 곳으로 간다. 친구 목록의 뒤로 가기는 다이어리로 돌아온다. 친구 찾기, 서재 구경, 교환 신청은 친구 목록에서 지금처럼.
   - 빈 화면의 "find a friend"는 기존 FIND 화면으로 간다.
 - **새 컴포넌트:**
   - `BinderPage`: 바인더 3분할 그리기, 속지 영역 스크롤.
@@ -227,7 +227,7 @@ Figma는 3D 회전과 세로 띠 9개로 휘어진 종이를 만들었지만 Swi
 - 도장 종류 이름(`INK_HEART` 등), 댓글 60자 (Figma 입력칸 표기 "(60)" 기준).
 - 날짜 기준 시간대 Asia/Seoul, 하루 안 최신 글이 위.
 - 내 글에 내가 한 반응은 알림 없음. 도장 종류만 바꾸면 새 알림 없음, 떼도 지난 알림은 남김.
-- 친구 목록과 찾기는 멤버 흉상 줄을 눌러 들어감.
+- 친구 목록 입구 `friends ›`의 위치는 흉상 줄 오른쪽 끝 (Figma 다이어리 화면 9개에 반영, 레이어 이름 "friends link (opens friend list)").
 - 사진 자르기 실패 시 문장은 저장하고 사진 없는 글로 남김.
 - 친구를 끊어도 도장과 댓글 데이터는 지우지 않고 보이는 범위만 줄어듦.
 - 숨기기 버튼은 피드의 내 글에만 두고, 서재 문장 목록에는 넣지 않음. 숨겨도 도장과 댓글은 남김.

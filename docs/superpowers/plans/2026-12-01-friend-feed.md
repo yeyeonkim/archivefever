@@ -370,7 +370,7 @@ check(new Notice("1", Notice.Kind.PASSAGE_STAMPED, "a", "@a", "", null, Notice.S
 - Produces:
   - `BinderPage extends JComponent`: 바인더 사진 3분할 그리기 (사진 y 0~800 / 800~900 늘림 / 900~1440, 화면 영역 x4 y116 404x596 기준), `JComponent sheet()` 속지 영역 (바인더 안 x90 y20, 304x560), 세로 스크롤은 마우스 휠과 드래그.
   - `DiaryPanel(Social social, Runnable openFriends, Runnable findFriend)`, `void show(LocalDate date)` (null=오늘), `LocalDate shownDate()`.
-  - `FriendPanel`: `View`에 `DIARY` 추가, `reload()`가 DIARY를 연다. 멤버 흉상 줄 클릭 → 기존 LIST, LIST의 back → DIARY.
+  - `FriendPanel`: `View`에 `DIARY` 추가, `reload()`가 DIARY를 연다. 흉상 줄 오른쪽 끝의 `friends ›` 링크(typewriter 15, 잉크색, 접근성 이름 "친구 목록")와 흉상 줄 클릭 → 기존 LIST, LIST의 back → DIARY.
 - 배치 (Figma `friend(접힘 - 한 장)` 412x917 기준): "Our Diary" (20,40) typewriter 26; 멤버 흉상 30px, 24px 간격, (20,76), 그날 쓴 사람은 잉크 테두리 2px `#211B17`; 날짜 `EEE, MMM d` (Locale.ENGLISH) 오른쪽 끝 x392 y50 typewriter 15, 그 왼쪽 달력 아이콘 16px (클릭은 Task 9); 아래 날짜 링크 y736: 더 최근 날 `‹ Dec 1` 왼쪽 x20, 더 지난 날 `Nov 30 ›` 오른쪽 끝 x392, typewriter 13.
 - 글 한 개: 작성자 줄(흉상 25px, `handle · 『title』 · 12m ago`, 시간은 1시간 미만 `Nm ago`, 하루 안 `Nh ago`, 그 외 `h:mm a`) → 카드 (`hasClip`이면 사진 조각 + 마스킹 테이프, 아니면 흐린 종이 + 형광펜 글, `AppFonts.body`) → 도장 줄 (38px 도장 PNG + `×N`, 그 뒤 `+ stamp`) → 댓글 (`handle: text`, 왼쪽 세로 줄) → `+ write a line`. 글 사이 점선.
 - 빈 화면: 친구 없음 → "Just you for now." + `find a friend` (FIND로), 친구 있고 오늘 글 없음 → "No notes yet today." + `archive a sentence` (서재 화면으로; FriendPanel에 넘겨받은 Runnable 사용, 없으면 숨김).
@@ -383,6 +383,10 @@ check(new Notice("1", Notice.Kind.PASSAGE_STAMPED, "a", "@a", "", null, Notice.S
 // DemoSocial로 AppShell 띄우고 friend 화면 열기
 check(hasText(frame, "Our Diary"), "diary is the friend home");
 check(hasText(frame, "Nov 30 ›"), "older link shown");
+click(named(frame, "친구 목록"));
+check(hasText(frame, "find more...."), "friends link opens the friend list");
+click(named(frame, "뒤로")); // FriendPanel의 기존 back 버튼 접근성 이름을 확인해 맞춘다
+check(hasText(frame, "Our Diary"), "back returns to the diary");
 click(named(frame, "이전 날짜"));                // 접근성 이름: 이전 날짜 / 다음 날짜 / 달력 / 친구 목록
 check(hasText(frame, "‹ " + todayLabel), "newer link after going back");
 // 친구 0명 DemoSocial 변형 → "Just you for now."
@@ -477,7 +481,7 @@ check(hasText(frame, "Hidden from friends"), "failed share rolls back");
 - Modify: `DiaryPanel.java`
 
 **Interfaces:**
-- `PageTurn(JComponent page, Consumer<Integer> settled)`: 드래그 입력과 16ms 정착 타이머는 `BookSwapPanel`의 스와이프 코드를 옮겨 온다. 진행도 t(0~1)에서 넘기는 장을 세로 띠 N개(9)로 그려, 띠 i의 각도 = `t·180° · (0.6 + 0.4·i/N)`, 가로 폭 × `|cos|`, 위아래 1+0.04·sin 만큼 늘림, 명암은 각도에 비례. 축은 링 구멍 바로 오른쪽 (속지 x=90). 오른쪽 끝을 왼쪽으로 끌면 `older`(다음 장), 반대는 `newer`(이전 장). 해당 방향 날이 없으면 끌리지 않음.
+- `PageTurn(JComponent page, Consumer<Integer> settled)`: 드래그 입력과 16ms 정착 타이머는 `BookSwapPanel`의 스와이프 코드를 옮겨 온다. 진행도 t(0~1)에서 넘기는 장을 세로 띠 N개(9)로 그려, 띠 i의 각도 = `t·180° · (0.6 + 0.4·i/N)`, 가로 폭 × `|cos|`, 위아래 1+0.04·sin 만큼 늘림, 명암은 각도에 비례. 축은 링 구멍 바로 오른쪽 (속지 x=90). 오른쪽 끝을 왼쪽으로 끌면 `older`(다음 장), 반대는 `newer`(이전 장). 해당 방향 날이 없으면 끌리지 않음. 넘기는 장은 머리말(제목, 흉상 줄, `friends ›`, 날짜)과 아래 날짜 링크(`‹ Dec 1`, `Nov 30 ›`)보다 위에 그린다 (DiaryPanel의 맨 위 층, 하단 메뉴만 그 위). Figma `뒤로/앞으로 넘기기` 화면과 같은 순서.
 - 스모크: 왼쪽으로 끌기 → 날짜가 `older`로 바뀜, 오늘에서 오른쪽으로 끌기 → 그대로.
 - 커밋: `feat(client): 휘는 책장 넘기기`
 
