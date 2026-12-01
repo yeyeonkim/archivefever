@@ -72,6 +72,10 @@ public class CameraScanPanel extends JPanel {
         JOptionPane.showMessageDialog(this,webcam==null?"Check the camera preview.":webcam.status());
         return null;
     }
+    /** Whether no photo can come from the camera: none is running, or it stopped before giving a frame. */
+    public boolean cameraUnavailable(){
+        return webcam==null || (webcam.latest()==null && webcam.stopped());
+    }
     private JButton upload;
     private BufferedImage uploaded;
     public void addUploadAction(Runnable action){

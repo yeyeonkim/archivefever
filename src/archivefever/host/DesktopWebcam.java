@@ -14,6 +14,7 @@ public final class DesktopWebcam implements AutoCloseable {
     private volatile Frame latest;
     private volatile String status="Connecting to camera…";
     private volatile boolean closed;
+    private volatile boolean stopped;
     private Process process;
 
     public DesktopWebcam(){
@@ -24,6 +25,8 @@ public final class DesktopWebcam implements AutoCloseable {
 
     public Frame latest(){return latest;}
     public String status(){return status;}
+    /** Whether the stream has ended: the camera could not be opened, or it went away. No more frames come. */
+    public boolean stopped(){return stopped;}
 
     private synchronized Process launch(List<String> args,boolean diagnostics) throws IOException{
         if(closed)throw new IOException("closed");
@@ -81,6 +84,7 @@ public final class DesktopWebcam implements AutoCloseable {
                     ?"Install FFmpeg and reopen the camera.":"Check camera permissions and connection.";
         }finally{
             latest=null;
+            stopped=true;
             synchronized(this){if(process!=null)process.destroyForcibly();}
         }
     }

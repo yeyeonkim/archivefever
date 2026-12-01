@@ -194,10 +194,13 @@ public final class AppShell extends JPanel {
             else if(library!=null)library.savePassage();
             return;
         }
-        if(useDesktopCamera()){
+        // Connected, the desktop can always take the passage typed in, as it did before it had a camera:
+        // when no photo can be taken (no camera, no FFmpeg), "save." then asks for it.
+        boolean typeInstead=library!=null && sentenceScanPanel.cameraUnavailable();
+        if(useDesktopCamera() && !typeInstead){
             byte[] photo=sentenceScanPanel.snapshot();
             if(photo!=null && sentenceScanPanel.displayCapture(photo)){
-                shutterSound.run();sentenceScanPanel.recognizePhoto(photo);
+                shutterSound.run();sentenceScanPanel.recognizePhoto(photo,library!=null);
             }
             return;
         }

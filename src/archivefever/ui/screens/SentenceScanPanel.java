@@ -21,8 +21,14 @@ public final class SentenceScanPanel extends CameraScanPanel {
     private final JLabel progress=new JLabel("글자를 읽는 중…",SwingConstants.CENTER);
     public boolean hasRecognizedText(){return !lines.isEmpty();}
 
-    public void recognizePhoto(){recognizePhoto(null);}
-    public void recognizePhoto(byte[] capture){
+    public void recognizePhoto(){recognizePhoto(null,false);}
+    /**
+     * Reads the text on the photo showing, away from the event thread.
+     * @param capture the camera's photo; null for the one chosen from disk
+     * @param typeOnFailure whether a page whose text cannot be read stays on screen, for "save." to ask
+     *        for the passage typed in instead of starting over
+     */
+    public void recognizePhoto(byte[] capture,boolean typeOnFailure){
         var image=selectedPhoto();
         var path=selectedPhotoPath();
         showCaptured();
@@ -44,10 +50,13 @@ public final class SentenceScanPanel extends CameraScanPanel {
                 if(selectedPhoto()!=image)return;
                 progress.setVisible(false);
                 try{lines=get();}catch(Exception ex){
-                    reportFailure("글자 인식에 실패했어요. 사진을 다시 선택해 주세요.");
+                    if(typeOnFailure)offerTyping();else reportFailure("글자 인식에 실패했어요. 사진을 다시 선택해 주세요.");
                     return;
                 }
-                if(lines.isEmpty()){reportFailure("글자를 찾지 못했어요. 더 선명한 사진을 골라 주세요.");return;}
+                if(lines.isEmpty()){
+                    if(typeOnFailure)offerTyping();else reportFailure("글자를 찾지 못했어요. 더 선명한 사진을 골라 주세요.");
+                    return;
+                }
                 progress.setText("사진에서 저장할 줄을 선택하세요");
                 progress.setVisible(true);
                 repaint();
@@ -58,6 +67,11 @@ public final class SentenceScanPanel extends CameraScanPanel {
     private void reportFailure(String message){
         setBook(book);
         JOptionPane.showMessageDialog(this,message);
+    }
+    /** The text could not be read: the photo stays to read from, and "save." asks for the passage typed in. */
+    private void offerTyping(){
+        setSaveAvailable(true,"Type the passage in");
+        JOptionPane.showMessageDialog(this,"Could not read the text on the page. Press save. to type the passage in.");
     }
 
     private Rectangle2D lineBounds(Line line){
