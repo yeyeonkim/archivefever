@@ -1,0 +1,104 @@
+package archivefever.server.feed;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import archivefever.server.auth.SignedIn;
+import archivefever.server.book.BookService;
+import archivefever.server.library.LibraryService;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.web.client.RestClient;
+
+/** The friend feed over HTTP: stamps, one-line comments and hiding. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("test")
+class FeedFlowTests {
+
+	private static final ParameterizedTypeReference<Map<String, Object>> OBJECT = new ParameterizedTypeReference<>() {
+	};
+
+	private static final String BOOK = "9791100000335";
+
+	@Value("${local.server.port}")
+	private int port;
+
+	@Autowired
+	private BookService books;
+
+	@Autowired
+	private LibraryService library;
+
+	@Test
+	void friendsCanStampAndChangeOrRemoveTheirStamp() {
+		RestClient writer = friendsWith("fa1", "fb1");
+		RestClient friend = SignedIn.client(port, "fb1");
+		long passage = collect(writer, "fa1", "도장 받을 문장.");
+
+		assertThat(stamp(friend, passage, "WOW")).isEqualTo(204);
+		assertThat(stamp(friend, passage, "LAUGH")).isEqualTo(204);
+		assertThat(unstamp(friend, passage)).isEqualTo(204);
+		assertThat(unstamp(friend, passage)).as("nothing left to remove").isEqualTo(204);
+		assertThat(stamp(writer, passage, "INK_HEART")).as("on one's own sentence").isEqualTo(204);
+	}
+
+	@Test
+	void strangersCannotStamp() {
+		RestClient writer = SignedIn.client(port, "fa2");
+		RestClient stranger = SignedIn.client(port, "fc2");
+		long passage = collect(writer, "fa2", "남은 못 보는 문장.");
+
+		assertThat(stamp(stranger, passage, "WOW")).isEqualTo(404);
+		assertThat(unstamp(stranger, passage)).isEqualTo(404);
+		assertThat(stamp(stranger, 987654321L, "WOW")).isEqualTo(404);
+	}
+
+	@Test
+	void unknownStampKindIsRefused() {
+		RestClient writer = SignedIn.client(port, "fa3");
+		long passage = collect(writer, "fa3", "문장.");
+
+		assertThat(stamp(writer, passage, "LOVE")).isEqualTo(400);
+		assertThat(writer.put().uri("/api/feed/passages/{id}/stamp", passage).contentType(MediaType.APPLICATION_JSON)
+				.body("{}").retrieve().toBodilessEntity().getStatusCode().value()).isEqualTo(400);
+	}
+
+	/** Signs both in and makes them friends; returns the first one's client. */
+	private RestClient friendsWith(String name, String friend) {
+		RestClient client = SignedIn.client(port, name);
+		RestClient other = SignedIn.client(port, friend);
+		assertThat(client.post().uri("/api/friends/{handle}/request", friend).retrieve().toBodilessEntity()
+				.getStatusCode().value()).isEqualTo(200);
+		assertThat(other.post().uri("/api/friends/{handle}/accept", name).retrieve().toBodilessEntity()
+				.getStatusCode().value()).isEqualTo(200);
+		return client;
+	}
+
+	/** Shelves the test book for the user, collects a passage from it and returns its id. */
+	private long collect(RestClient client, String userId, String text) {
+		assertThat(books.find(BOOK)).isPresent();
+		library.add(userId, BOOK);
+		ResponseEntity<Map<String, Object>> saved = client.post().uri("/api/library/books/{isbn}/passages", BOOK)
+				.contentType(MediaType.APPLICATION_JSON).body(Map.of("page", 1, "text", text))
+				.retrieve().toEntity(OBJECT);
+		assertThat(saved.getStatusCode().value()).isEqualTo(201);
+		return ((Number) saved.getBody().get("id")).longValue();
+	}
+
+	private static int stamp(RestClient client, long passage, String kind) {
+		return client.put().uri("/api/feed/passages/{id}/stamp", passage).contentType(MediaType.APPLICATION_JSON)
+				.body(Map.of("kind", kind)).retrieve().toBodilessEntity().getStatusCode().value();
+	}
+
+	private static int unstamp(RestClient client, long passage) {
+		return client.delete().uri("/api/feed/passages/{id}/stamp", passage).retrieve().toBodilessEntity()
+				.getStatusCode().value();
+	}
+
+}
