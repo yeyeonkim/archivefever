@@ -3,8 +3,12 @@ package archivefever.server.feed;
 import archivefever.server.passage.PassageService;
 import archivefever.server.user.CurrentUser;
 import archivefever.server.web.ApiError;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -41,6 +45,12 @@ class FeedController {
 		this.user = user;
 	}
 
+	/** The feed page of one day; without a date, today's. */
+	@GetMapping
+	FeedService.Page page(@RequestParam(required = false) String date) {
+		return feed.page(user.id(), date == null ? null : day(date));
+	}
+
 	/** Sets the signed-in user's stamp on a passage, replacing the one they pressed before. */
 	@PutMapping("/passages/{id}/stamp")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
@@ -68,6 +78,15 @@ class FeedController {
 			throw ApiError.badRequest("INVALID_VISIBILITY");
 		}
 		passages.setHidden(user.id(), id, visibility.hidden());
+	}
+
+	private static LocalDate day(String date) {
+		try {
+			return LocalDate.parse(date);
+		}
+		catch (DateTimeParseException unreadable) {
+			throw ApiError.badRequest("INVALID_DATE");
+		}
 	}
 
 }

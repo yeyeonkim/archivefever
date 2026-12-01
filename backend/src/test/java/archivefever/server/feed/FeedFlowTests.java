@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import archivefever.server.auth.SignedIn;
 import archivefever.server.book.BookService;
 import archivefever.server.library.LibraryService;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -144,6 +146,98 @@ class FeedFlowTests {
 		assertThat(notifications(friend)).noneMatch(notice -> String.valueOf(notice.get("kind")).startsWith("PASSAGE_"));
 	}
 
+	@Test
+	void todaysPageShowsWhatTheViewerAndFriendsCollected() {
+		RestClient writer = friendsWith("pa1", "pb1");
+		RestClient friend = SignedIn.client(port, "pb1");
+		long passage = collect(writer, "pa1", "오늘 모은 문장.");
+		comment(friend, passage, "  한\n줄  ");
+
+		Map<String, Object> page = page(friend, null);
+		assertThat(page.get("date")).isEqualTo(today().toString());
+		assertThat(page.get("newer")).isNull();
+		assertThat(members(page)).containsExactly("pb1", "pa1");
+		assertThat(list(page, "members")).extracting(member -> member.get("wrote")).containsExactly(false, true);
+
+		Map<String, Object> entry = list(page, "entries").get(0);
+		assertThat(entry).containsEntry("passageId", (int) passage).containsEntry("text", "오늘 모은 문장.")
+				.containsEntry("page", 1).containsEntry("hasClip", false).containsEntry("hidden", false)
+				.containsKey("createdAt");
+		assertThat(((Map<?, ?>) entry.get("author")).get("handle")).isEqualTo("pa1");
+		assertThat((String) ((Map<?, ?>) entry.get("book")).get("title")).isNotBlank();
+		assertThat(list(entry, "comments")).extracting(comment -> comment.get("text")).containsExactly("한 줄");
+		assertThat(page(writer, today().toString())).isEqualTo(page(writer, null));
+	}
+
+	@Test
+	void ruleBShowsReactionsOnlyFromPeopleTheViewerKnows() {
+		RestClient writer = friendsWith("ra1", "rb1");
+		RestClient b = SignedIn.client(port, "rb1");
+		RestClient c = befriend(writer, "ra1", "rc1");
+		long passage = collect(writer, "ra1", "셋이 보는 문장.");
+		comment(b, passage, "b의 한 줄");
+		comment(c, passage, "c의 한 줄");
+		stamp(b, passage, "WOW");
+		stamp(c, passage, "WOW");
+		stamp(c, collect(c, "rc1", "c의 문장."), "TEARS");
+
+		assertThat(comments(page(writer, null), passage)).containsExactly("b의 한 줄", "c의 한 줄");
+		assertThat(comments(page(b, null), passage)).containsExactly("b의 한 줄");
+		assertThat(comments(page(c, null), passage)).containsExactly("c의 한 줄");
+		assertThat(stamps(page(writer, null), passage)).containsExactly(Map.of("kind", "WOW", "count", 2, "mine", false));
+		assertThat(stamps(page(b, null), passage)).containsExactly(Map.of("kind", "WOW", "count", 1, "mine", true));
+		List<Object> authors = list(page(b, null), "entries").stream()
+				.map(entry -> (Object) ((Map<?, ?>) entry.get("author")).get("handle")).toList();
+		assertThat(authors).as("c is not b's friend").containsOnly("ra1");
+	}
+
+	@Test
+	void hiddenEntriesShowOnlyToTheirWriter() {
+		RestClient writer = friendsWith("ha1", "hb1");
+		RestClient friend = SignedIn.client(port, "hb1");
+		long passage = collect(writer, "ha1", "숨긴 문장.");
+		hide(writer, passage, true);
+
+		assertThat(list(page(writer, null), "entries")).extracting(entry -> entry.get("hidden")).containsExactly(true);
+		Map<String, Object> theirs = page(friend, null);
+		assertThat(list(theirs, "entries")).isEmpty();
+		assertThat(list(theirs, "members")).extracting(member -> member.get("wrote")).containsExactly(false, false);
+	}
+
+	@Test
+	void endedFriendshipHidesTheirEntriesAndReactions() {
+		RestClient writer = friendsWith("ea1", "eb1");
+		RestClient friend = SignedIn.client(port, "eb1");
+		long mine = collect(writer, "ea1", "내 문장.");
+		collect(friend, "eb1", "친구 문장.");
+		comment(friend, mine, "친구의 한 줄");
+		stamp(friend, mine, "LAUGH");
+
+		assertThat(writer.delete().uri("/api/friends/{handle}", "eb1").retrieve().toBodilessEntity()
+				.getStatusCode().value()).isEqualTo(200);
+
+		Map<String, Object> page = page(writer, null);
+		assertThat(members(page)).containsExactly("ea1");
+		assertThat(list(page, "entries")).extracting(entry -> entry.get("passageId")).containsExactly((int) mine);
+		assertThat(comments(page, mine)).isEmpty();
+		assertThat(stamps(page, mine)).isEmpty();
+	}
+
+	@Test
+	void todayAlwaysHasAPageAndTheFutureHasNone() {
+		RestClient alone = SignedIn.client(port, "la1");
+
+		Map<String, Object> page = page(alone, null);
+		assertThat(page).containsEntry("date", today().toString()).containsEntry("newer", null)
+				.containsEntry("older", null);
+		assertThat(list(page, "entries")).isEmpty();
+		assertThat(members(page)).containsExactly("la1");
+		assertThat(alone.get().uri("/api/feed?date={date}", today().plusDays(1)).retrieve().toBodilessEntity()
+				.getStatusCode().value()).isEqualTo(400);
+		assertThat(alone.get().uri("/api/feed?date=yesterday").retrieve().toBodilessEntity().getStatusCode().value())
+				.isEqualTo(400);
+	}
+
 	/** Signs both in and makes them friends; returns the first one's client. */
 	private RestClient friendsWith(String name, String friend) {
 		RestClient client = SignedIn.client(port, name);
@@ -153,6 +247,50 @@ class FeedFlowTests {
 		assertThat(other.post().uri("/api/friends/{handle}/accept", name).retrieve().toBodilessEntity()
 				.getStatusCode().value()).isEqualTo(200);
 		return client;
+	}
+
+	/** Makes an already signed-in user friends with another, who is signed in here; returns the other's client. */
+	private RestClient befriend(RestClient client, String name, String friend) {
+		RestClient other = SignedIn.client(port, friend);
+		assertThat(client.post().uri("/api/friends/{handle}/request", friend).retrieve().toBodilessEntity()
+				.getStatusCode().value()).isEqualTo(200);
+		assertThat(other.post().uri("/api/friends/{handle}/accept", name).retrieve().toBodilessEntity()
+				.getStatusCode().value()).isEqualTo(200);
+		return other;
+	}
+
+	private static LocalDate today() {
+		return LocalDate.now(ZoneId.of("Asia/Seoul"));
+	}
+
+	/** The feed page of a day, or of today when the date is null. */
+	private static Map<String, Object> page(RestClient client, String date) {
+		ResponseEntity<Map<String, Object>> page = (date == null ? client.get().uri("/api/feed")
+				: client.get().uri("/api/feed?date={date}", date)).retrieve().toEntity(OBJECT);
+		assertThat(page.getStatusCode().value()).isEqualTo(200);
+		return page.getBody();
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<Map<String, Object>> list(Map<String, Object> body, String field) {
+		return (List<Map<String, Object>>) body.get(field);
+	}
+
+	private static List<Object> members(Map<String, Object> page) {
+		return list(page, "members").stream().map(member -> member.get("handle")).toList();
+	}
+
+	private static Map<String, Object> entry(Map<String, Object> page, long passage) {
+		return list(page, "entries").stream()
+				.filter(entry -> ((Number) entry.get("passageId")).longValue() == passage).findFirst().orElseThrow();
+	}
+
+	private static List<Object> comments(Map<String, Object> page, long passage) {
+		return list(entry(page, passage), "comments").stream().map(comment -> comment.get("text")).toList();
+	}
+
+	private static List<Map<String, Object>> stamps(Map<String, Object> page, long passage) {
+		return list(entry(page, passage), "stamps");
 	}
 
 	/** Shelves the test book for the user, collects a passage from it and returns its id. */
