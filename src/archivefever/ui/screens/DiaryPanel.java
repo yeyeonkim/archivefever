@@ -1,6 +1,7 @@
 package archivefever.ui.screens;
 
 import archivefever.model.DiaryComment;
+import archivefever.model.DiaryDay;
 import archivefever.model.DiaryEntry;
 import archivefever.model.DiaryMember;
 import archivefever.model.DiaryPage;
@@ -8,6 +9,7 @@ import archivefever.model.Stamp;
 import archivefever.model.StampCount;
 import archivefever.social.Social;
 import archivefever.ui.components.BinderPage;
+import archivefever.ui.components.DiaryCalendar;
 import archivefever.ui.components.SceneImages;
 import archivefever.ui.components.StampTray;
 import archivefever.ui.theme.*;
@@ -20,6 +22,7 @@ import java.awt.image.BufferedImage;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -66,6 +69,14 @@ final class DiaryPanel extends SocialPanel {
     private int editing=-1;
     private DiaryPage page;
     private LocalDate wanted;
+    /** The month calendar, laid on the binder in place of the day's page while it is open. */
+    private final DiaryCalendar calendar=new DiaryCalendar(this::pickDay,this::loadMonth);
+    private final JButton openCalendar=hit("달력 열기",236,36,160,26,this::openCalendar);
+    private final JButton closeCalendar=hit("달력 닫기",288,36,108,26,this::closeCalendar);
+    private boolean calendarOpen;
+    private List<DiaryDay> recent=List.of();
+
+    private record MonthView(List<DiaryDay> days,List<DiaryDay> recent) {}
 
     /**
      * @param openFriends opens the friend list
@@ -85,14 +96,48 @@ final class DiaryPanel extends SocialPanel {
         binder.setBounds(4,116,404,596);
         binder.setContent(sheet);
         sheet.setLayout(null);
-        for(JComponent component:new JComponent[]{friendsLink,membersRow,newerLink,olderLink,binder})add(component);
-        newerLink.setVisible(false);olderLink.setVisible(false);
+        for(JComponent component:new JComponent[]{friendsLink,membersRow,newerLink,olderLink,openCalendar,closeCalendar,binder})add(component);
+        refreshLinks();
         setStatusArea(380,true);
     }
 
     void setSocial(Social social) {this.social=social;reset();}
 
-    void reset() {cancelRequests();clips.clear();page=null;wanted=null;sheet.rebuild();refreshLinks();repaint();}
+    void reset() {
+        cancelRequests();clips.clear();page=null;wanted=null;recent=List.of();
+        calendarOpen=false;binder.setContent(sheet);sheet.rebuild();refreshLinks();repaint();
+    }
+
+    /** Opens the calendar on the month of the day shown, with the recent pages under it. */
+    private void openCalendar() {
+        if(page==null || isBusy())return;
+        LocalDate shown=page.date();
+        YearMonth month=YearMonth.from(shown);
+        request("loading...",()->new MonthView(social.feedDays(month),social.recentPages()),loaded->{
+            recent=loaded.recent();
+            calendar.open(month,loaded.days(),recent,today(),shown);
+            tray.close();editing=-1;calendarOpen=true;
+            binder.setContent(calendar);refreshLinks();repaint();
+        });
+    }
+
+    private void loadMonth(YearMonth month) {
+        if(isBusy() || !calendarOpen)return;
+        request("loading...",()->social.feedDays(month),days->calendar.open(month,days,recent,today(),page==null?null:page.date()));
+    }
+
+    /** Back to the day's page as it was. */
+    private void closeCalendar() {
+        if(!calendarOpen)return;
+        calendarOpen=false;sheet.rebuild();binder.setContent(sheet);refreshLinks();repaint();
+    }
+
+    private void pickDay(LocalDate day) {
+        if(isBusy())return;
+        closeCalendar();show(day);
+    }
+
+    private static LocalDate today() {return LocalDate.now(ZONE);}
 
     /** Opens a day's page; null is today. */
     void show(LocalDate date) {
@@ -100,7 +145,9 @@ final class DiaryPanel extends SocialPanel {
         request("loading...",()->social.feed(date),loaded->{
             // The same day loaded again, after a stamp or a line, stays where the reader was.
             boolean sameDay=page!=null && page.date().equals(loaded.date());
-            page=loaded;editing=-1;sheet.rebuild();
+            page=loaded;editing=-1;
+            if(calendarOpen) {calendarOpen=false;binder.setContent(sheet);}
+            sheet.rebuild();
             if(!sameDay)binder.scrollTo(0);
             refreshLinks();loadClips(loaded);repaint();
         });
@@ -210,8 +257,11 @@ final class DiaryPanel extends SocialPanel {
     }
 
     private void refreshLinks() {
-        newerLink.setVisible(page!=null && page.newer()!=null);
-        olderLink.setVisible(page!=null && page.older()!=null);
+        boolean day=!calendarOpen;
+        newerLink.setVisible(day && page!=null && page.newer()!=null);
+        olderLink.setVisible(day && page!=null && page.older()!=null);
+        friendsLink.setVisible(day);membersRow.setVisible(day);
+        openCalendar.setVisible(day && page!=null);closeCalendar.setVisible(calendarOpen);
     }
 
     /** Off the event thread, one at a time per picture; a picture that will not come leaves the text in its place. */
@@ -238,6 +288,12 @@ final class DiaryPanel extends SocialPanel {
         SceneImages.cover(wall,WALL,-51,830,496,917);wall.dispose();
         drawText(g,"Our Diary",typewriter(26),AppColors.INK,20,40,false);
         if(page==null)return;
+        if(calendarOpen) {
+            Font back=typewriter(15);
+            String words="back to "+LINK_DATE.format(page.date());
+            drawText(g,words,back,AppColors.INK,RIGHT-textWidth(g,words,back),50,false);
+            return;
+        }
         List<DiaryMember> members=page.members();
         // The first is drawn last, so the user's own bust sits on top of the row.
         for(int i=members.size()-1;i>=0;i--)paintBust(g,members.get(i).wrote(),i,MEMBER_X+i*MEMBER_STEP,MEMBER_Y,MEMBER_SIZE);

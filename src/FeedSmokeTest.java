@@ -140,6 +140,25 @@ public class FeedSmokeTest {
         check(shell.feed(yesterday).entries().get(0).hidden(),"retrying hides it");
         snapshot("diary-hidden.png");
 
+        // The calendar: a day with sentences opens, an empty or future day does not, and so do the recent pages.
+        LocalDate threeAgo=today.minusDays(3);
+        click("달력 열기");
+        waitFor("the calendar",()->named(app,"달력 닫기")!=null && named(app,"친구 목록")==null && !panel().isDiaryBusyForTest());
+        if(!YearMonth.from(threeAgo).equals(YearMonth.from(yesterday))) {
+            click("이전 달");waitFor("the month before",()->named(app,"날짜 "+threeAgo)!=null);
+        }
+        check(edt(()->named(app,"날짜 "+threeAgo)!=null && named(app,"날짜 "+today.minusDays(2))==null),"only days with sentences open");
+        check(edt(()->named(app,"날짜 "+today.plusDays(1))==null),"a future day does not open");
+        if(YearMonth.from(threeAgo).equals(YearMonth.from(today)))check(edt(()->named(app,"다음 달")==null),"no month after this one");
+        snapshot("diary-calendar.png");
+        click("날짜 "+threeAgo);
+        waitFor("the picked day",()->threeAgo.equals(panel().diaryDateForTest()) && named(app,"달력 닫기")==null);
+        check(edt(()->named(app,"친구 목록")!=null),"the header is back");
+        click("달력 열기");click("달력 닫기");
+        waitFor("closed on the same day",()->named(app,"달력 닫기")==null && threeAgo.equals(panel().diaryDateForTest()));
+        click("달력 열기");click("최근 페이지 0");
+        waitFor("the newest recent page",()->today.equals(panel().diaryDateForTest()) && named(app,"달력 닫기")==null);
+
         DemoSocial alone=new DemoSocial(0,DemoBooks.load());
         for(String friend:new String[]{"kimyeyeon","seominji","munsujin","parkgwanjun"})alone.removeFriend(friend);
         edt(()->{panel().setSocial(alone);panel().reload();return true;});
