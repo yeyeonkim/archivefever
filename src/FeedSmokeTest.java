@@ -2,6 +2,7 @@ import archivefever.mock.DemoBooks;
 import archivefever.mock.DemoSocial;
 import archivefever.model.DiaryEntry;
 import archivefever.model.DiaryPage;
+import archivefever.model.Notice;
 import archivefever.model.Stamp;
 import java.io.IOException;
 import java.time.YearMonth;
@@ -37,6 +38,10 @@ public class FeedSmokeTest {
                 "shared again");
         check(!demo.feedDays(YearMonth.from(today.date())).isEmpty() && demo.recentPages().get(0).date().equals(today.date()),
                 "calendar and recent pages");
+        check(new Notice("1",Notice.Kind.PASSAGE_STAMPED,"a","@a","",null,Notice.State.NONE).message()
+                .equals(" stamped your sentence."),"stamp notice copy");
+        check(new Notice("2",Notice.Kind.PASSAGE_COMMENTED,"a","@a","",null,Notice.State.NONE).message()
+                .equals(" wrote a line on your sentence."),"comment notice copy");
         demo.failNextRequest();
         fails(()->demo.feed(null),"a failure reaches the screen");
         System.out.println("FeedSmokeTest passed");

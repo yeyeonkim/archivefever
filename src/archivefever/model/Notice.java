@@ -9,7 +9,8 @@ package archivefever.model;
  * @param swapId the swap to accept or decline; null for friend requests
  */
 public record Notice(String id,Kind kind,String userId,String handle,String book,String swapId,State state) {
-    public enum Kind {FRIEND_REQUEST,FRIEND_ACCEPTED,FRIEND_DECLINED,SWAP_REQUEST,SWAP_ACCEPTED,SWAP_DECLINED}
+    public enum Kind {FRIEND_REQUEST,FRIEND_ACCEPTED,FRIEND_DECLINED,SWAP_REQUEST,SWAP_ACCEPTED,SWAP_DECLINED,
+        PASSAGE_STAMPED,PASSAGE_COMMENTED}
 
     /** Of a request sent to the user: waiting for their answer, or how they answered. NONE for news. */
     public enum State {NONE,PENDING,CONFIRMED,DECLINED}
@@ -28,6 +29,8 @@ public record Notice(String id,Kind kind,String userId,String handle,String book
             case SWAP_REQUEST->" sent you a Book swap request.";
             case SWAP_ACCEPTED->" accepted your Book swap request.";
             case SWAP_DECLINED->" declined your Book swap request.";
+            case PASSAGE_STAMPED->" stamped your sentence.";
+            case PASSAGE_COMMENTED->" wrote a line on your sentence.";
         };
     }
 }
