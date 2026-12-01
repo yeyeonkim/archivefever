@@ -91,13 +91,13 @@ public final class DemoSocial implements Social {
     private void addDemoDiary() {
         LocalDate today=LocalDate.now(ZONE);
         DemoPassage stranger=addDemoPassage("@jinlims2","kimyeyeon","이방인",37,
-                "오늘 엄마가 죽었다. 아니 어쩌면 어제였는지도 모르겠다.",true,today.atTime(21,40));
+                "오늘 엄마가 죽었다. 아니 어쩌면 어제였는지도 모르겠다.",true,earlierToday(12));
         stranger.stamps.put("@gwanjun02",Stamp.INK_HEART);
         stranger.stamps.put("@mminzza",Stamp.WOW);
-        stranger.comments.add(new DiaryComment("@mminzza","첫 문장부터 서늘하다",at(today.atTime(22,5))));
-        stranger.comments.add(new DiaryComment("@gwanjun02","나도 이 줄 밑줄 쳤어",at(today.atTime(22,30))));
+        stranger.comments.add(new DiaryComment("@mminzza","첫 문장부터 서늘하다",at(earlierToday(8))));
+        stranger.comments.add(new DiaryComment("@gwanjun02","나도 이 줄 밑줄 쳤어",at(earlierToday(3))));
         addDemoPassage("@gwanjun02","parkgwanjun","아카이브 열병",12,
-                "아카이브는 과거의 것이 아니라 미래에 대한 물음이다.",false,today.atTime(19,10))
+                "아카이브는 과거의 것이 아니라 미래에 대한 물음이다.",false,earlierToday(65))
                 .stamps.put("@jinlims2",Stamp.LAUGH);
         addDemoPassage(ME,"sujin","시지프 신화",88,"산정을 향한 투쟁 그 자체가 인간의 마음을 채우기에 충분하다.",false,
                 today.minusDays(1).atTime(23,0)).hidden=true;
@@ -108,6 +108,13 @@ public final class DemoSocial implements Social {
     }
 
     private static Instant at(LocalDateTime time) {return time.atZone(ZONE).toInstant();}
+
+    /** That many minutes ago, kept within today so the demo page of today is never empty. */
+    private static LocalDateTime earlierToday(int minutes) {
+        LocalDateTime now=LocalDateTime.now(ZONE),start=now.toLocalDate().atStartOfDay();
+        LocalDateTime wanted=now.minusMinutes(minutes);
+        return wanted.isBefore(start)?start.plusSeconds(60-minutes/2):wanted;
+    }
 
     private DemoPassage addDemoPassage(String handle,String name,String book,Integer page,String text,boolean hasClip,
             LocalDateTime time) {
@@ -321,15 +328,33 @@ public final class DemoSocial implements Social {
         }
     }
 
-    /** A strip of a demo cover stands in for the picture of the picked lines. */
+    /**
+     * Loaded in the background as a page opens, so it leaves a failure set with
+     * {@link #failNextRequest()} for the request the user makes.
+     */
     @Override public BufferedImage clip(long passageId) throws IOException {
         pause();
         synchronized(this) {
-            checkFailure();
             if(!visibleSentence(passageId).hasClip)throw new IOException("no picture for this sentence");
         }
-        BufferedImage cover=AppTheme.image("images/social/cover-stranger.png");
-        return cover.getSubimage(0,cover.getHeight()*2/5,cover.getWidth(),Math.max(1,cover.getHeight()/6));
+        return demoClip(diary.get(passageId).text);
+    }
+
+    /** A page photo of the picked line stands in for the phone's picture: the line on paper, underlined in red. */
+    private static BufferedImage demoClip(String line) {
+        BufferedImage picture=new BufferedImage(560,220,BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D g=picture.createGraphics();
+        g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        archivefever.ui.components.SceneImages.cover(g,AppTheme.image("images/main/book-popup-paper.png"),0,0,560,220);
+        g.setColor(new java.awt.Color(60,53,50,90));
+        g.setFont(archivefever.ui.theme.AppFonts.body(22));
+        g.drawString("그것은 아무런 의미도 없다. 아마 어제였는지도.",24,42);
+        g.drawString("양로원에서 전보가 왔다. 모친 사망.",24,182);
+        g.setColor(new java.awt.Color(40,34,31));g.setFont(archivefever.ui.theme.AppFonts.body(26));
+        g.drawString(line.length()>22?line.substring(0,22):line,24,112);
+        g.setColor(new java.awt.Color(176,48,44));g.fillRect(20,124,520,3);
+        g.dispose();
+        return picture;
     }
 
     @Override public void stamp(long passageId,Stamp kind) throws IOException {

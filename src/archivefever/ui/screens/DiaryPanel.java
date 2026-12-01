@@ -1,0 +1,325 @@
+package archivefever.ui.screens;
+
+import archivefever.model.DiaryComment;
+import archivefever.model.DiaryEntry;
+import archivefever.model.DiaryMember;
+import archivefever.model.DiaryPage;
+import archivefever.model.Stamp;
+import archivefever.model.StampCount;
+import archivefever.social.Social;
+import archivefever.ui.components.BinderPage;
+import archivefever.ui.components.SceneImages;
+import archivefever.ui.theme.*;
+import javax.swing.*;
+import java.awt.*;
+import java.awt.font.FontRenderContext;
+import java.awt.font.LineBreakMeasurer;
+import java.awt.font.TextAttribute;
+import java.awt.font.TextLayout;
+import java.awt.geom.Ellipse2D;
+import java.awt.image.BufferedImage;
+import java.text.AttributedString;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Our Diary: one day of what the user and their friends collected, on a binder page,
+ * turned day by day to the days with something on them.
+ */
+final class DiaryPanel extends SocialPanel {
+    private static final ZoneId ZONE=ZoneId.of("Asia/Seoul");
+    private static final DateTimeFormatter HEADER_DATE=DateTimeFormatter.ofPattern("EEE, MMM d",Locale.ENGLISH);
+    private static final DateTimeFormatter LINK_DATE=DateTimeFormatter.ofPattern("MMM d",Locale.ENGLISH);
+    private static final DateTimeFormatter CLOCK=DateTimeFormatter.ofPattern("h:mm a",Locale.ENGLISH);
+    private static final BufferedImage DAMASK=AppTheme.image("images/social/damask.png");
+    private static final BufferedImage PAPER=AppTheme.image("images/main/book-popup-paper.png");
+    private static final BufferedImage BUST_A=AppTheme.image("images/social/bust-a.png");
+    private static final BufferedImage BUST_B=AppTheme.image("images/social/bust-b.png");
+    private static final BufferedImage WALL=AppTheme.image("images/read/wall.png");
+    private static final Map<Stamp,BufferedImage> STAMPS=new EnumMap<>(Stamp.class);
+    static {for(Stamp stamp:Stamp.values())STAMPS.put(stamp,AppTheme.image("images/social/stamp-"
+            +stamp.name().toLowerCase(Locale.ROOT).replace('_','-')+".png"));}
+    private static final Color HIGHLIGHT=new Color(242,209,107,150), TAPE=new Color(226,212,178,190);
+    private static final FontRenderContext MEASURE=new FontRenderContext(null,true,true);
+    private static final int RIGHT=392, MEMBER_X=20, MEMBER_Y=76, MEMBER_SIZE=30, MEMBER_STEP=24, LINK_Y=736;
+    private static final int SHEET_WIDTH=BinderPage.sheetSize().width;
+
+    private Social social;
+    private final Runnable archive;
+    private final BinderPage binder=new BinderPage();
+    private final Sheet sheet=new Sheet();
+    private final JButton friendsLink, membersRow;
+    private final JButton newerLink=hit("다음 날짜",14,LINK_Y-6,120,26,()->turn(true));
+    private final JButton olderLink=hit("이전 날짜",RIGHT-110,LINK_Y-6,116,26,()->turn(false));
+    private final JButton findFriend, archiveSentence;
+    /** Pictures of picked lines by passage: each never changes, and a page asks for them again when it comes back. */
+    private final Map<Long,BufferedImage> clips=new ConcurrentHashMap<>();
+    private DiaryPage page;
+    private LocalDate wanted;
+
+    /**
+     * @param openFriends opens the friend list
+     * @param searchFriends opens friend search, for when the user has no friends yet
+     * @param archive goes to collecting a sentence; null leaves the link out
+     */
+    DiaryPanel(Social social,Runnable openFriends,Runnable searchFriends,Runnable archive) {
+        super("diary");
+        this.social=social;this.archive=archive;
+        friendsLink=hit("친구 목록",318,80,78,24,openFriends);
+        membersRow=hit("멤버 보기",MEMBER_X-2,MEMBER_Y-2,140,MEMBER_SIZE+4,openFriends);
+        findFriend=link("find a friend","친구 찾기",0,0,130,24,typewriter(16),AppColors.INK);
+        findFriend.addActionListener(e->searchFriends.run());
+        archiveSentence=link("archive a sentence","문장 모으기",0,0,190,24,typewriter(16),AppColors.INK);
+        if(archive!=null)archiveSentence.addActionListener(e->archive.run());
+        binder.setBounds(4,116,404,596);
+        binder.setContent(sheet);
+        sheet.setLayout(null);
+        for(JComponent component:new JComponent[]{friendsLink,membersRow,newerLink,olderLink,binder})add(component);
+        newerLink.setVisible(false);olderLink.setVisible(false);
+        setStatusArea(380,true);
+    }
+
+    void setSocial(Social social) {this.social=social;reset();}
+
+    void reset() {cancelRequests();clips.clear();page=null;wanted=null;sheet.rebuild();refreshLinks();repaint();}
+
+    /** Opens a day's page; null is today. */
+    void show(LocalDate date) {
+        wanted=date;
+        request("loading...",()->social.feed(date),loaded->{
+            page=loaded;sheet.rebuild();binder.setContent(sheet);refreshLinks();loadClips(loaded);repaint();
+        });
+    }
+
+    LocalDate shownDate() {return page==null?null:page.date();}
+
+    boolean isBusyForTest() {return isBusy();}
+
+    private void turn(boolean newer) {
+        if(page==null || isBusy())return;
+        LocalDate target=newer?page.newer():page.older();
+        if(target!=null)show(target);
+    }
+
+    private void refreshLinks() {
+        newerLink.setVisible(page!=null && page.newer()!=null);
+        olderLink.setVisible(page!=null && page.older()!=null);
+    }
+
+    /** Off the event thread, one at a time per picture; a picture that will not come leaves the text in its place. */
+    private void loadClips(DiaryPage shown) {
+        Social from=social;
+        for(DiaryEntry entry:shown.entries()) {
+            if(!entry.hasClip() || clips.containsKey(entry.passageId()))continue;
+            new SwingWorker<BufferedImage,Void>() {
+                @Override protected BufferedImage doInBackground() throws Exception {return from.clip(entry.passageId());}
+                @Override protected void done() {
+                    try {
+                        BufferedImage picture=get();
+                        if(picture!=null && from==social) {clips.put(entry.passageId(),picture);sheet.repaint();}
+                    } catch(Exception ignored) {}
+                }
+            }.execute();
+        }
+    }
+
+    @Override void paintScene(Graphics2D g) {
+        SceneImages.cover(g,DAMASK,-6,-1,418,557);
+        SceneImages.cover(g,DAMASK,-4,556,418,557);
+        Graphics2D wall=(Graphics2D)g.create();wall.clipRect(0,830,412,87);
+        SceneImages.cover(wall,WALL,-51,830,496,917);wall.dispose();
+        drawText(g,"Our Diary",typewriter(26),AppColors.INK,20,40,false);
+        if(page==null)return;
+        List<DiaryMember> members=page.members();
+        // The first is drawn last, so the user's own bust sits on top of the row.
+        for(int i=members.size()-1;i>=0;i--)paintBust(g,members.get(i).wrote(),i,MEMBER_X+i*MEMBER_STEP,MEMBER_Y,MEMBER_SIZE);
+        Font small=typewriter(15);
+        String date=HEADER_DATE.format(page.date());
+        float dateX=RIGHT-textWidth(g,date,small);
+        drawText(g,date,small,AppColors.INK,dateX,50,false);
+        paintCalendar(g,(int)dateX-22,49);
+        drawText(g,"friends ›",small,AppColors.INK,RIGHT-textWidth(g,"friends ›",small),84,false);
+        Font linkFont=typewriter(13);
+        if(page.newer()!=null)drawText(g,"‹ "+LINK_DATE.format(page.newer()),linkFont,AppColors.INK,20,LINK_Y,false);
+        if(page.older()!=null) {
+            String older=LINK_DATE.format(page.older())+" ›";
+            drawText(g,older,linkFont,AppColors.INK,RIGHT-textWidth(g,older,linkFont),LINK_Y,false);
+        }
+    }
+
+    private static void paintCalendar(Graphics2D g,int x,int y) {
+        g.setColor(AppColors.INK);
+        g.setStroke(new BasicStroke(1.2f));g.drawRect(x+1,y+3,13,11);
+        g.fillRect(x+1,y+3,14,4);g.fillRect(x+4,y+1,1,4);g.fillRect(x+11,y+1,1,4);
+        for(int row=0;row<2;row++)for(int column=0;column<3;column++)g.fillRect(x+4+column*3,y+8+row*3,2,2);
+    }
+
+    /** A bust in a paper circle; someone who collected a sentence that day gets an ink ring. */
+    private static void paintBust(Graphics2D g,boolean wrote,int index,int x,int y,int size) {
+        Shape circle=new Ellipse2D.Float(x,y,size,size);
+        g.setColor(AppColors.WALL);g.fill(circle);
+        Graphics2D inside=(Graphics2D)g.create();inside.clip(circle);
+        int bust=Math.round(size*1.35f);
+        inside.drawImage(index%2==0?BUST_A:BUST_B,x+(size-bust)/2,y+size/8,bust,bust,null);inside.dispose();
+        g.setColor(wrote?AppColors.INK:AppColors.LIGHT_BROWN);g.setStroke(new BasicStroke(wrote?2f:1f));
+        g.draw(new Ellipse2D.Float(x+.5f,y+.5f,size-1,size-1));
+    }
+
+    /** "12m ago" within the hour, "3h ago" within the day, then the time of day. */
+    static String when(Instant at,Instant now) {
+        if(at==null)return "";
+        Duration since=Duration.between(at,now);
+        if(since.isNegative() || since.toMinutes()<1)return "just now";
+        if(since.toMinutes()<60)return since.toMinutes()+"m ago";
+        if(since.toHours()<24)return since.toHours()+"h ago";
+        return CLOCK.format(at.atZone(ZONE));
+    }
+
+    private static String bare(String handle) {return handle.startsWith("@")?handle.substring(1):handle;}
+
+    /** The text cut to lines no wider than the width, at most that many; the last ends in "…" if cut. */
+    private static List<String> lines(String text,Font font,float width,int most) {
+        List<String> lines=new ArrayList<>();
+        if(text==null || text.isBlank())return lines;
+        AttributedString styled=new AttributedString(text);styled.addAttribute(TextAttribute.FONT,font);
+        LineBreakMeasurer measurer=new LineBreakMeasurer(styled.getIterator(),MEASURE);
+        int start=0;
+        while(measurer.getPosition()<text.length()) {
+            measurer.nextLayout(width);
+            int end=measurer.getPosition();
+            if(lines.size()==most-1 && end<text.length()) {lines.add(text.substring(start,end).strip()+"…");break;}
+            lines.add(text.substring(start,end).strip());start=end;
+        }
+        return lines;
+    }
+
+    /** The paper on the binder: the day's sentences, or a word on why there are none. */
+    private final class Sheet extends JComponent {
+        private static final int AUTHOR=25, CARD_TOP=33, CLIP_HEIGHT=126, TEXT_HEIGHT=115, STAMP=38;
+        private static final int COMMENT_LINE=26, ENTRY_GAP=22, BOTTOM_ROOM=40;
+        private final List<Integer> tops=new ArrayList<>();
+        private int height=BinderPage.sheetSize().height;
+
+        void rebuild() {
+            removeAll();tops.clear();
+            int y=6;
+            if(page!=null && page.entries().isEmpty()) {
+                boolean alone=page.members().size()<=1;
+                JButton action=alone?findFriend:archiveSentence;
+                action.setLocation((SHEET_WIDTH-action.getWidth())/2,232);
+                action.setVisible(alone || archive!=null);
+                add(action);
+            } else if(page!=null) for(DiaryEntry entry:page.entries()) {tops.add(y);y+=entryHeight(entry)+ENTRY_GAP;}
+            height=Math.max(BinderPage.sheetSize().height,y+BOTTOM_ROOM);
+            revalidate();binder.contentChanged();repaint();
+        }
+
+        @Override public Dimension getPreferredSize() {return new Dimension(SHEET_WIDTH,height);}
+
+        private int cardHeight(DiaryEntry entry) {return entry.hasClip()?CLIP_HEIGHT:TEXT_HEIGHT;}
+
+        private int entryHeight(DiaryEntry entry) {
+            // Author, card, stamp row, the comments, and "+ write a line".
+            return CARD_TOP+cardHeight(entry)+8+STAMP+10+entry.comments().size()*COMMENT_LINE+18;
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            if(page==null)return;
+            Graphics2D g=(Graphics2D)graphics.create();smooth(g);
+            if(page.entries().isEmpty()) {
+                String words=page.members().size()<=1?"Just you for now.":"No notes yet today.";
+                Font font=typewriter(20);
+                drawText(g,words,font,AppColors.INK,(SHEET_WIDTH-textWidth(g,words,font))/2,196,false);
+            }
+            Instant now=Instant.now();
+            Rectangle visible=g.getClipBounds();
+            for(int i=0;i<page.entries().size();i++) {
+                DiaryEntry entry=page.entries().get(i);
+                int top=tops.get(i),bottom=top+entryHeight(entry)+ENTRY_GAP;
+                if(visible!=null && (bottom<visible.y || top>visible.y+visible.height))continue;
+                paintEntry(g,entry,top,i,now);
+                if(i<page.entries().size()-1)paintDashes(g,bottom-ENTRY_GAP/2-6);
+            }
+            g.dispose();
+        }
+
+        private void paintEntry(Graphics2D g,DiaryEntry entry,int top,int index,Instant now) {
+            paintBust(g,false,index+1,0,top,AUTHOR);
+            String line=bare(entry.authorHandle())+" · 『"+entry.bookTitle()+"』 · "+when(entry.createdAt(),now);
+            Font author=fitted(g,line,AppFonts.body(13),SHEET_WIDTH-40);
+            drawText(g,line,author,AppColors.INK,33,top+5,false);
+            int y=top+CARD_TOP;
+            if(entry.hasClip())paintClip(g,clips.get(entry.passageId()),entry,y);else paintWords(g,entry.text(),y);
+            y+=cardHeight(entry)+8;
+            int x=0;
+            Font count=AppFonts.body(12.5f);
+            for(StampCount stamp:entry.stamps()) {
+                g.drawImage(STAMPS.get(stamp.kind()),x,y,STAMP,STAMP,null);
+                x+=STAMP+3;
+                x+=Math.round(drawText(g,"×"+stamp.count(),count,AppColors.INK,x,y+12,false))+12;
+            }
+            Font label=typewriter(12.5f);
+            drawText(g,"+ stamp",label,AppColors.LIGHT_BROWN,x+(entry.stamps().isEmpty()?0:2),y+13,false);
+            if(entry.hidden()) {
+                String hidden="Hidden from friends";
+                drawText(g,hidden,label,AppColors.LIGHT_BROWN,SHEET_WIDTH-6-textWidth(g,hidden,label),y+13,false);
+            }
+            y+=STAMP+10;
+            int threadTop=y-2;
+            Font words=AppFonts.body(13.4f);
+            for(DiaryComment comment:entry.comments()) {
+                String text=bare(comment.authorHandle())+": "+comment.text();
+                drawText(g,text,fitted(g,text,words,SHEET_WIDTH-30),AppColors.INK,23,y,false);
+                y+=COMMENT_LINE;
+            }
+            drawText(g,"+ write a line",label,AppColors.LIGHT_BROWN,23,y,false);
+            g.setColor(AppColors.LIGHT_BROWN);g.fillRect(14,threadTop,1,y+14-threadTop);
+        }
+
+        /** The picture of the picked lines on white, slightly askew, held by two strips of tape. */
+        private void paintClip(Graphics2D g,BufferedImage picture,DiaryEntry entry,int y) {
+            if(picture==null) {paintWords(g,entry.text(),y);return;}
+            Graphics2D card=(Graphics2D)g.create();
+            card.rotate(Math.toRadians(-1),150,y+CLIP_HEIGHT/2.0);
+            card.setColor(new Color(0,0,0,40));card.fillRect(6,y+4,295,CLIP_HEIGHT);
+            card.setColor(Color.WHITE);card.fillRect(2,y,295,CLIP_HEIGHT);
+            Graphics2D photo=(Graphics2D)card.create();photo.clipRect(8,y+6,283,CLIP_HEIGHT-12);
+            SceneImages.cover(photo,picture,8,y+6,283,CLIP_HEIGHT-12);photo.dispose();
+            paintTape(card,2,y-8);paintTape(card,252,y-6);
+            card.dispose();
+        }
+
+        /** Without a picture: the sentence on a pale slip, marked with a highlighter. */
+        private void paintWords(Graphics2D g,String text,int y) {
+            Graphics2D card=(Graphics2D)g.create();
+            card.rotate(Math.toRadians(1),160,y+TEXT_HEIGHT/2.0);
+            card.setColor(new Color(0,0,0,30));card.fillRect(25,y+4,276,TEXT_HEIGHT);
+            card.setColor(Color.WHITE);card.fillRect(21,y,276,TEXT_HEIGHT);
+            card.setComposite(AlphaComposite.SrcOver.derive(.55f));
+            SceneImages.cover(card,PAPER,21,y,276,TEXT_HEIGHT);
+            card.setComposite(AlphaComposite.SrcOver);
+            Font font=AppFonts.body(15);
+            List<String> lines=lines(text,font,220,3);
+            int lineHeight=26, first=y+(TEXT_HEIGHT-lines.size()*lineHeight)/2+4;
+            for(int i=0;i<lines.size();i++) {
+                float width=textWidth(card,lines.get(i),font), x=159-width/2;
+                card.setColor(HIGHLIGHT);card.fillRect(Math.round(x)-4,first+i*lineHeight+8,Math.round(width)+8,11);
+                drawText(card,lines.get(i),font,AppColors.INK,x,first+i*lineHeight,false);
+            }
+            paintTape(card,21,y-8);
+            card.dispose();
+        }
+
+        private void paintTape(Graphics2D g,int x,int y) {g.setColor(TAPE);g.fillRect(x,y,46,16);}
+
+        private void paintDashes(Graphics2D g,int y) {
+            drawText(g,"- ".repeat(23).strip(),typewriter(12.5f),AppColors.LIGHT_BROWN,0,y,false);
+        }
+    }
+}
