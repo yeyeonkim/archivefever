@@ -15,6 +15,10 @@ public record DiaryEntry(long passageId,String authorHandle,String authorName,bo
         List<StampCount> stamps,List<DiaryComment> comments) {
     public DiaryEntry {stamps=List.copyOf(stamps);comments=List.copyOf(comments);}
 
+    public DiaryEntry withHidden(boolean next) {
+        return new DiaryEntry(passageId,authorHandle,authorName,mine,bookTitle,page,text,hasClip,next,createdAt,stamps,comments);
+    }
+
     /** The stamp the user pressed on this sentence, or null. */
     public Stamp myStamp() {
         return stamps.stream().filter(StampCount::mine).map(StampCount::kind).findFirst().orElse(null);

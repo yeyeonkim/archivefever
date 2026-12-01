@@ -159,6 +159,25 @@ final class DiaryPanel extends SocialPanel {
         change("posting...",()->{social.comment(passage,text);return null;});
     }
 
+    /**
+     * Hides one of the user's sentences from friends, or shares it again: the page changes at
+     * once, and changes back if the server refuses.
+     */
+    private void setHidden(DiaryEntry entry,boolean hidden) {
+        if(isBusy())return;
+        long passage=entry.passageId();
+        markHidden(passage,hidden);
+        request("",()->{social.setHidden(passage,hidden);return null;},done->markHidden(passage,hidden),
+                ()->markHidden(passage,!hidden));
+    }
+
+    private void markHidden(long passage,boolean hidden) {
+        if(page==null)return;
+        page=new DiaryPage(page.date(),page.newer(),page.older(),page.members(),page.entries().stream()
+                .map(entry->entry.passageId()==passage?entry.withHidden(hidden):entry).toList());
+        sheet.rebuild();
+    }
+
     private void openTray(DiaryEntry entry,Point at) {
         if(isBusy())return;
         trayFor=entry.passageId();
@@ -303,6 +322,7 @@ final class DiaryPanel extends SocialPanel {
         private static final int AUTHOR=25, CARD_TOP=33, CLIP_HEIGHT=126, TEXT_HEIGHT=115, STAMP=38;
         private static final int COMMENT_LINE=26, ENTRY_GAP=22, BOTTOM_ROOM=40, INPUT_ROOM=20;
         private static final int LINE_COUNT_X=231, LINE_POST_X=266;
+        private static final float FADED=.38f;
         private static final Color LINE_BOX=new Color(28,36,69,140);
         private final List<Integer> tops=new ArrayList<>();
         private int height=BinderPage.sheetSize().height;
@@ -359,6 +379,11 @@ final class DiaryPanel extends SocialPanel {
             for(int i=0;i<entry.stamps().size();i++)
                 if(entry.stamps().get(i).mine())add(hit("내 도장 "+index,xs[i],row,STAMP,STAMP,()->openTray(entry,under)));
             add(hit("도장 찍기 "+index,xs[xs.length-1]-3,row+7,56,24,()->openTray(entry,under)));
+            if(entry.mine()) {
+                Font label=typewriter(12.5f);
+                if(entry.hidden())add(hit("공유하기 글 "+index,shareX(label)-3,row+7,width("share",label)+8,24,()->setHidden(entry,false)));
+                else add(hit("숨기기 글 "+index,hideX(label)-3,row+7,width("hide",label)+8,24,()->setHidden(entry,true)));
+            }
             int write=writeRow(entry,top);
             if(editing==index) {
                 int start=23+Math.round(new TextLayout(myName()+":",AppFonts.body(13.4f),MEASURE).getAdvance())+6;
@@ -366,6 +391,12 @@ final class DiaryPanel extends SocialPanel {
                 add(hit("한 줄 남기기",LINE_POST_X-2,write-3,36,24,DiaryPanel.this::postLine));
             } else add(hit("한 줄 쓰기 "+index,20,write-5,100,24,()->startLine(index)));
         }
+
+        private int width(String text,Font font) {return Math.round(new TextLayout(text,font,MEASURE).getAdvance());}
+
+        private int shareX(Font label) {return SHEET_WIDTH-4-width("share",label);}
+
+        private int hideX(Font label) {return SHEET_WIDTH-4-width("hide",label);}
 
         private int writeRow(DiaryEntry entry,int top) {return stampRow(entry,top)+STAMP+10+entry.comments().size()*COMMENT_LINE;}
 
@@ -403,21 +434,27 @@ final class DiaryPanel extends SocialPanel {
             Font author=fitted(g,line,AppFonts.body(13),SHEET_WIDTH-40);
             drawText(g,line,author,AppColors.INK,33,top+5,false);
             int y=top+CARD_TOP;
-            if(entry.hasClip())paintClip(g,clips.get(entry.passageId()),entry,y);else paintWords(g,entry.text(),y);
+            // A hidden sentence is faded: the card and its stamps, not the line the user may still write.
+            Graphics2D faded=(Graphics2D)g.create();
+            if(entry.hidden())faded.setComposite(AlphaComposite.SrcOver.derive(FADED));
+            if(entry.hasClip())paintClip(faded,clips.get(entry.passageId()),entry,y);else paintWords(faded,entry.text(),y);
             y=stampRow(entry,top);
             int[] xs=stampXs(entry);
             Font count=AppFonts.body(12.5f);
             for(int i=0;i<entry.stamps().size();i++) {
                 StampCount stamp=entry.stamps().get(i);
-                g.drawImage(STAMPS.get(stamp.kind()),xs[i],y,STAMP,STAMP,null);
-                drawText(g,"×"+stamp.count(),count,AppColors.INK,xs[i]+STAMP+3,y+12,false);
+                faded.drawImage(STAMPS.get(stamp.kind()),xs[i],y,STAMP,STAMP,null);
+                drawText(faded,"×"+stamp.count(),count,AppColors.INK,xs[i]+STAMP+3,y+12,false);
             }
             Font label=typewriter(12.5f);
-            drawText(g,"+ stamp",label,AppColors.LIGHT_BROWN,xs[xs.length-1],y+13,false);
-            if(entry.hidden()) {
+            drawText(faded,"+ stamp",label,AppColors.LIGHT_BROWN,xs[xs.length-1],y+13,false);
+            faded.dispose();
+            if(entry.mine() && entry.hidden()) {
                 String hidden="Hidden from friends";
-                drawText(g,hidden,label,AppColors.LIGHT_BROWN,SHEET_WIDTH-6-textWidth(g,hidden,label),y+13,false);
-            }
+                int share=shareX(label);
+                drawText(g,hidden,label,AppColors.LIGHT_BROWN,share-8-textWidth(g,hidden,label),y+13,false);
+                drawText(g,"share",label,AppColors.INK,share,y+13,true);
+            } else if(entry.mine())drawText(g,"hide",label,AppColors.LIGHT_BROWN,hideX(label),y+13,true);
             y+=STAMP+10;
             int threadTop=y-2;
             Font words=AppFonts.body(13.4f);
@@ -460,9 +497,11 @@ final class DiaryPanel extends SocialPanel {
             card.rotate(Math.toRadians(1),160,y+TEXT_HEIGHT/2.0);
             card.setColor(new Color(0,0,0,30));card.fillRect(25,y+4,276,TEXT_HEIGHT);
             card.setColor(Color.WHITE);card.fillRect(21,y,276,TEXT_HEIGHT);
-            card.setComposite(AlphaComposite.SrcOver.derive(.55f));
+            // The paper's own see-through, on top of any fading of the whole card.
+            float alpha=card.getComposite() instanceof AlphaComposite composite?composite.getAlpha():1f;
+            card.setComposite(AlphaComposite.SrcOver.derive(.55f*alpha));
             SceneImages.cover(card,PAPER,21,y,276,TEXT_HEIGHT);
-            card.setComposite(AlphaComposite.SrcOver);
+            card.setComposite(AlphaComposite.SrcOver.derive(alpha));
             Font font=AppFonts.body(15);
             List<String> lines=lines(text,font,220,3);
             int lineHeight=26, first=y+(TEXT_HEIGHT-lines.size()*lineHeight)/2+4;

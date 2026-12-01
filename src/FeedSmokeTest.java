@@ -125,6 +125,21 @@ public class FeedSmokeTest {
             box.getActionMap().get(box.getInputMap().get(KeyStroke.getKeyStroke("ESCAPE"))).actionPerformed(null);return true;});
         check(edt(()->named(app,"한 줄 입력")==null && named(app,"한 줄 쓰기 1")!=null),"Esc puts the box away");
 
+        // The user's own sentence, kept from friends: share it again, fail to hide it, then hide it.
+        check(edt(()->named(app,"공유하기 글 0")!=null && named(app,"숨기기 글 1")==null),"only the user's sentence can be hidden");
+        click("공유하기 글 0");
+        waitFor("shared again",()->named(app,"숨기기 글 0")!=null && !panel().isDiaryBusyForTest());
+        check(!shell.feed(yesterday).entries().get(0).hidden(),"sharing reaches the server");
+        edt(()->{shell.failNextRequest();return true;});
+        click("숨기기 글 0");
+        check(edt(()->named(app,"공유하기 글 0")!=null),"the page changes before the answer");
+        waitFor("rolled back",()->!panel().isDiaryBusyForTest() && named(app,"숨기기 글 0")!=null);
+        check(!shell.feed(yesterday).entries().get(0).hidden(),"a failed hide leaves it shared");
+        click("다시 시도");
+        waitFor("hidden on retry",()->!panel().isDiaryBusyForTest() && named(app,"공유하기 글 0")!=null);
+        check(shell.feed(yesterday).entries().get(0).hidden(),"retrying hides it");
+        snapshot("diary-hidden.png");
+
         DemoSocial alone=new DemoSocial(0,DemoBooks.load());
         for(String friend:new String[]{"kimyeyeon","seominji","munsujin","parkgwanjun"})alone.removeFriend(friend);
         edt(()->{panel().setSocial(alone);panel().reload();return true;});

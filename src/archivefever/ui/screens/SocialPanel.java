@@ -72,9 +72,12 @@ abstract class SocialPanel extends JPanel {
     final void showNotice(String message) {setMessage(message);noticeTimer.restart();}
 
     /** Runs work off the EDT; a newer request or reset makes older results stale. */
-    final <T> void request(String loading,Callable<T> work,Consumer<T> onSuccess) {
+    final <T> void request(String loading,Callable<T> work,Consumer<T> onSuccess) {request(loading,work,onSuccess,null);}
+
+    /** As above; onFailure first undoes what the screen showed ahead of the answer. */
+    final <T> void request(String loading,Callable<T> work,Consumer<T> onSuccess,Runnable onFailure) {
         int current=++generation;
-        busy=true;lastRequest=()->request(loading,work,onSuccess);
+        busy=true;lastRequest=()->request(loading,work,onSuccess,onFailure);
         setMessage(loading);
         new SwingWorker<T,Void>() {
             @Override protected T doInBackground() throws Exception {return work.call();}
@@ -86,6 +89,7 @@ abstract class SocialPanel extends JPanel {
                     setMessage("");
                     onSuccess.accept(result);
                 } catch(ExecutionException e) {
+                    if(onFailure!=null)onFailure.run();
                     showError(e.getCause()==null?"request failed":e.getCause().getMessage());
                 } catch(InterruptedException e) {
                     Thread.currentThread().interrupt();showError("request canceled");
