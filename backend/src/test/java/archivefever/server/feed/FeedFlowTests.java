@@ -69,6 +69,33 @@ class FeedFlowTests {
 				.body("{}").retrieve().toBodilessEntity().getStatusCode().value()).isEqualTo(400);
 	}
 
+	@Test
+	void friendsCanWriteALineButStrangersCannot() {
+		RestClient writer = friendsWith("fa4", "fb4");
+		RestClient friend = SignedIn.client(port, "fb4");
+		RestClient stranger = SignedIn.client(port, "fc4");
+		long passage = collect(writer, "fa4", "댓글 받을 문장.");
+
+		assertThat(comment(friend, passage, "이거 교환독서 하자!")).isEqualTo(204);
+		assertThat(comment(friend, passage, "한 번 더.")).as("more than one line each").isEqualTo(204);
+		assertThat(comment(writer, passage, "고마워")).as("on one's own sentence").isEqualTo(204);
+		assertThat(comment(stranger, passage, "안녕")).isEqualTo(404);
+	}
+
+	@Test
+	void aCommentIsOneShortLine() {
+		RestClient writer = SignedIn.client(port, "fa5");
+		long passage = collect(writer, "fa5", "문장.");
+
+		assertThat(comment(writer, passage, "   ")).isEqualTo(400);
+		assertThat(comment(writer, passage, "가".repeat(61))).isEqualTo(400);
+		assertThat(writer.post().uri("/api/feed/passages/{id}/comments", passage)
+				.contentType(MediaType.APPLICATION_JSON).body("{}").retrieve().toBodilessEntity()
+				.getStatusCode().value()).isEqualTo(400);
+		assertThat(comment(writer, passage, "가".repeat(60))).isEqualTo(204);
+		assertThat(comment(writer, passage, "  한\n줄  ")).isEqualTo(204);
+	}
+
 	/** Signs both in and makes them friends; returns the first one's client. */
 	private RestClient friendsWith(String name, String friend) {
 		RestClient client = SignedIn.client(port, name);
@@ -94,6 +121,11 @@ class FeedFlowTests {
 	private static int stamp(RestClient client, long passage, String kind) {
 		return client.put().uri("/api/feed/passages/{id}/stamp", passage).contentType(MediaType.APPLICATION_JSON)
 				.body(Map.of("kind", kind)).retrieve().toBodilessEntity().getStatusCode().value();
+	}
+
+	private static int comment(RestClient client, long passage, String text) {
+		return client.post().uri("/api/feed/passages/{id}/comments", passage).contentType(MediaType.APPLICATION_JSON)
+				.body(Map.of("text", text)).retrieve().toBodilessEntity().getStatusCode().value();
 	}
 
 	private static int unstamp(RestClient client, long passage) {

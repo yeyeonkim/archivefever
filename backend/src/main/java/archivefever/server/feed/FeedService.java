@@ -27,16 +27,23 @@ public class FeedService {
 
 	}
 
+	/** A comment is one short line, like a note in the margin. */
+	public static final int MAX_COMMENT_LENGTH = 60;
+
 	private final PassageService passages;
 
 	private final FriendService friends;
 
 	private final PassageStampRepository stamps;
 
-	FeedService(PassageService passages, FriendService friends, PassageStampRepository stamps) {
+	private final PassageCommentRepository comments;
+
+	FeedService(PassageService passages, FriendService friends, PassageStampRepository stamps,
+			PassageCommentRepository comments) {
 		this.passages = passages;
 		this.friends = friends;
 		this.stamps = stamps;
+		this.comments = comments;
 	}
 
 	/** Whether the viewer may see the passage, and so react to it. */
@@ -63,11 +70,23 @@ public class FeedService {
 		stamps.findByPassageIdAndUserId(passage.id(), viewer).ifPresent(stamps::delete);
 	}
 
+	/** Writes one line under a passage the viewer can see. Line breaks and runs of spaces become one space. */
+	@Transactional
+	public void comment(String viewer, long passageId, String text) {
+		DatedPassage passage = visible(viewer, passageId);
+		String line = text == null ? "" : text.replaceAll("\\s+", " ").strip();
+		if (line.isEmpty() || line.length() > MAX_COMMENT_LENGTH) {
+			throw ApiError.badRequest("INVALID_COMMENT");
+		}
+		comments.save(new PassageComment(passage.id(), viewer, line, Instant.now()));
+	}
+
 	/** The passages are gone: so are the reactions on them. */
 	@EventListener
 	@Transactional
 	void on(PassagesRemoved removed) {
 		stamps.deleteAll(stamps.findByPassageIdIn(removed.passageIds()));
+		comments.deleteAll(comments.findByPassageIdIn(removed.passageIds()));
 	}
 
 	/** A passage the viewer can see; to anyone else it does not exist. */
