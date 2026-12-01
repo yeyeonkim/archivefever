@@ -21,18 +21,31 @@ public final class BinderPage extends JComponent {
      */
     private static final int TOP_START=125, TOP_END=800, MIDDLE_END=900, BOTTOM_END=1315;
     private static final int SHEET_X=90, SHEET_Y=20, SHEET_WIDTH=304, SHEET_HEIGHT=560, WHEEL_STEP=60;
+    /** How far a press must move before it counts as a drag, and in which direction. */
+    public static final int DRAG_START=6;
     private final JPanel sheet=new JPanel(null);
     private JComponent content;
-    private int scroll, dragFrom=-1, scrollFrom;
+    private int scroll, dragFrom=-1, scrollFrom, dragFromX;
+    /** Whether the drag under way is up or down; a sideways one is left to whoever turns the page. */
+    private Boolean upright;
+    private BufferedImage paper;
 
     public BinderPage() {
         setLayout(null);
         sheet.setOpaque(false);sheet.setBounds(SHEET_X,SHEET_Y,SHEET_WIDTH,SHEET_HEIGHT);add(sheet);
         addMouseWheelListener(this::wheel);
         MouseAdapter drag=new MouseAdapter() {
-            @Override public void mousePressed(MouseEvent e) {dragFrom=e.getYOnScreen();scrollFrom=scroll;}
+            @Override public void mousePressed(MouseEvent e) {dragFrom=e.getYOnScreen();dragFromX=e.getXOnScreen();scrollFrom=scroll;upright=null;}
             @Override public void mouseReleased(MouseEvent e) {dragFrom=-1;}
-            @Override public void mouseDragged(MouseEvent e) {if(dragFrom>=0)scrollTo(scrollFrom+dragFrom-e.getYOnScreen());}
+            @Override public void mouseDragged(MouseEvent e) {
+                if(dragFrom<0)return;
+                int dx=e.getXOnScreen()-dragFromX, dy=e.getYOnScreen()-dragFrom;
+                if(upright==null) {
+                    if(Math.abs(dx)<DRAG_START && Math.abs(dy)<DRAG_START)return;
+                    upright=Math.abs(dy)>=Math.abs(dx);
+                }
+                if(upright)scrollTo(scrollFrom-dy);
+            }
         };
         addMouseListener(drag);addMouseMotionListener(drag);
         sheet.addMouseListener(drag);sheet.addMouseMotionListener(drag);
@@ -40,6 +53,19 @@ public final class BinderPage extends JComponent {
 
     /** The paper's width and height: content wider than this is cut off. */
     public static Dimension sheetSize() {return new Dimension(SHEET_WIDTH,SHEET_HEIGHT);}
+
+    /** Where the paper lies in the binder. */
+    public static Rectangle sheetBounds() {return new Rectangle(SHEET_X,SHEET_Y,SHEET_WIDTH,SHEET_HEIGHT);}
+
+    /** The bare paper of the sheet, as the photo has it, for a page lifted off the binder. */
+    public BufferedImage paper() {
+        if(paper==null && getWidth()>0 && getHeight()>0) {
+            BufferedImage whole=new BufferedImage(getWidth(),getHeight(),BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g=whole.createGraphics();paintComponent(g);g.dispose();
+            paper=whole.getSubimage(SHEET_X,SHEET_Y,SHEET_WIDTH,SHEET_HEIGHT);
+        }
+        return paper;
+    }
 
     /** Puts content on the sheet, scrolled to its top; its preferred height says how far it scrolls. */
     public void setContent(JComponent next) {

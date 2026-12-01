@@ -10,6 +10,7 @@ import archivefever.model.StampCount;
 import archivefever.social.Social;
 import archivefever.ui.components.BinderPage;
 import archivefever.ui.components.DiaryCalendar;
+import archivefever.ui.components.PageTurn;
 import archivefever.ui.components.SceneImages;
 import archivefever.ui.components.StampTray;
 import archivefever.ui.theme.*;
@@ -76,6 +77,14 @@ final class DiaryPanel extends SocialPanel {
     private boolean calendarOpen;
     private List<DiaryDay> recent=List.of();
 
+    /** The page lifted while it is turned, drawn over the whole screen. */
+    private final PageTurn turner;
+    /** The day a turn goes to, and that day's page once it has come. */
+    private LocalDate turnTo;
+    private DiaryPage turnPage;
+    private Point dragFrom;
+    private boolean sideways;
+
     private record MonthView(List<DiaryDay> days,List<DiaryDay> recent) {}
 
     /**
@@ -96,6 +105,12 @@ final class DiaryPanel extends SocialPanel {
         binder.setBounds(4,116,404,596);
         binder.setContent(sheet);
         sheet.setLayout(null);
+        Rectangle paper=BinderPage.sheetBounds();
+        paper.translate(binder.getX(),binder.getY());
+        turner=new PageTurn(paper,this::turned);
+        turner.setBounds(0,0,412,917);
+        add(turner);
+        listenForTurn();
         for(JComponent component:new JComponent[]{friendsLink,membersRow,newerLink,olderLink,openCalendar,closeCalendar,binder})add(component);
         // A mouse press would leave the focus box on the other one as the header changes over.
         openCalendar.setFocusable(false);closeCalendar.setFocusable(false);
@@ -107,6 +122,7 @@ final class DiaryPanel extends SocialPanel {
 
     void reset() {
         cancelRequests();clips.clear();page=null;wanted=null;recent=List.of();
+        turner.stop();turnTo=null;turnPage=null;
         calendarOpen=false;binder.setContent(sheet);sheet.rebuild();refreshLinks();repaint();
     }
 
@@ -144,16 +160,113 @@ final class DiaryPanel extends SocialPanel {
     /** Opens a day's page; null is today. */
     void show(LocalDate date) {
         wanted=date;
-        request("loading...",()->social.feed(date),loaded->{
-            // The same day loaded again, after a stamp or a line, stays where the reader was.
-            boolean sameDay=page!=null && page.date().equals(loaded.date());
-            page=loaded;editing=-1;
-            if(calendarOpen) {calendarOpen=false;binder.setContent(sheet);}
-            sheet.rebuild();
-            if(!sameDay)binder.scrollTo(0);
-            refreshLinks();loadClips(loaded);repaint();
-        });
+        request("loading...",()->social.feed(date),this::display);
     }
+
+    private void display(DiaryPage loaded) {
+        // The same day loaded again, after a stamp or a line, stays where the reader was.
+        boolean sameDay=page!=null && page.date().equals(loaded.date());
+        page=loaded;editing=-1;
+        if(calendarOpen) {calendarOpen=false;binder.setContent(sheet);}
+        sheet.rebuild();
+        if(!sameDay)binder.scrollTo(0);
+        refreshLinks();loadClips(loaded);repaint();
+    }
+
+    /** A sideways drag on the paper turns the page; an upright one is the binder's, to scroll. */
+    private void listenForTurn() {
+        java.awt.event.MouseAdapter drag=new java.awt.event.MouseAdapter() {
+            private Point at(java.awt.event.MouseEvent e) {return SwingUtilities.convertPoint(e.getComponent(),e.getPoint(),DiaryPanel.this);}
+            @Override public void mousePressed(java.awt.event.MouseEvent e) {dragFrom=at(e);sideways=false;}
+            @Override public void mouseDragged(java.awt.event.MouseEvent e) {
+                if(dragFrom==null)return;
+                Point now=at(e);
+                int dx=now.x-dragFrom.x, dy=now.y-dragFrom.y;
+                if(!sideways) {
+                    if(Math.abs(dx)<BinderPage.DRAG_START && Math.abs(dy)<BinderPage.DRAG_START)return;
+                    // Decided once, as the binder decides: an upright drag never turns the page.
+                    if(Math.abs(dx)<=Math.abs(dy) || !pickUp(dx<0)) {dragFrom=null;return;}
+                    sideways=true;
+                }
+                turner.drag(dx);
+            }
+            @Override public void mouseReleased(java.awt.event.MouseEvent e) {
+                if(sideways)turner.release();
+                dragFrom=null;sideways=false;
+            }
+        };
+        sheet.addMouseListener(drag);sheet.addMouseMotionListener(drag);
+        binder.addMouseListener(drag);binder.addMouseMotionListener(drag);
+    }
+
+    /**
+     * Picks the page up to turn it back a day, or the newer page to bring it back; false when
+     * there is no such day, or the page is in the middle of something.
+     */
+    private boolean pickUp(boolean older) {
+        if(page==null || calendarOpen || editing>=0 || isBusy() || turner.isTurning())return false;
+        LocalDate to=older?page.older():page.newer();
+        if(to==null)return false;
+        tray.close();
+        turnTo=to;turnPage=null;
+        turner.start(older,writing(page,binder.scroll()),null,binder.paper());
+        fetchTurnPage(to);
+        return true;
+    }
+
+    /** Loads the day being turned to while the page moves, without the loading note. */
+    private void fetchTurnPage(LocalDate day) {
+        Social from=social;
+        new SwingWorker<DiaryPage,Void>() {
+            @Override protected DiaryPage doInBackground() throws Exception {return from.feed(day);}
+            @Override protected void done() {
+                try {
+                    DiaryPage loaded=get();
+                    if(from!=social || !day.equals(turnTo))return;
+                    turnPage=loaded;loadClips(loaded);
+                    turner.setNeighbor(writing(loaded,0));
+                } catch(Exception ignored) {
+                    // The turn ends with an ordinary load, which says what went wrong.
+                }
+            }
+        }.execute();
+    }
+
+    private void turned(boolean over) {
+        LocalDate to=turnTo;DiaryPage loaded=turnPage;
+        turnTo=null;turnPage=null;
+        if(!over || to==null)return;
+        if(loaded!=null)display(loaded);else show(to);
+    }
+
+    /** What is written on a day's page, as much as shows from that scroll, on clear ground. */
+    private BufferedImage writing(DiaryPage day,int scroll) {
+        Dimension size=BinderPage.sheetSize();
+        BufferedImage image=new BufferedImage(size.width,size.height,BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g=image.createGraphics();
+        g.translate(0,-scroll);g.setClip(0,scroll,size.width,size.height);
+        sheet.paintPage(g,day);
+        g.dispose();
+        return image;
+    }
+
+    /** For tests: drags the paper sideways by this much, letting go of it or not. */
+    void dragForTest(int dx,boolean letGo) {
+        int y=binder.scroll()+400;
+        long now=System.currentTimeMillis();
+        sheet.dispatchEvent(new java.awt.event.MouseEvent(sheet,java.awt.event.MouseEvent.MOUSE_PRESSED,now,0,250,y,1,false,1));
+        for(int step=1;step<=4;step++)
+            sheet.dispatchEvent(new java.awt.event.MouseEvent(sheet,java.awt.event.MouseEvent.MOUSE_DRAGGED,now,0,250+dx*step/4,y,0,false,1));
+        if(letGo)letGoForTest();
+    }
+
+    /** For tests: lets go of a page held by {@link #dragForTest}. */
+    void letGoForTest() {
+        sheet.dispatchEvent(new java.awt.event.MouseEvent(sheet,java.awt.event.MouseEvent.MOUSE_RELEASED,
+                System.currentTimeMillis(),0,250,binder.scroll()+400,1,false,1));
+    }
+
+    boolean isTurningForTest() {return turner.isTurning();}
 
     /** Runs a change to the day's page, then loads the page again to show it as the server keeps it. */
     private void change(String doing,java.util.concurrent.Callable<?> work) {
@@ -252,10 +365,9 @@ final class DiaryPanel extends SocialPanel {
 
     boolean isBusyForTest() {return isBusy();}
 
+    /** A date link turns the page all the way by itself. */
     private void turn(boolean newer) {
-        if(page==null || isBusy())return;
-        LocalDate target=newer?page.newer():page.older();
-        if(target!=null)show(target);
+        if(pickUp(!newer))turner.complete();
     }
 
     private void refreshLinks() {
@@ -410,12 +522,31 @@ final class DiaryPanel extends SocialPanel {
                 action.setLocation((SHEET_WIDTH-action.getWidth())/2,232);
                 action.setVisible(alone || archive!=null);
                 add(action);
-            } else if(page!=null) for(int i=0;i<page.entries().size();i++) {
-                DiaryEntry entry=page.entries().get(i);
-                tops.add(y);addControls(entry,i,y);y+=entryHeight(entry)+ENTRY_GAP;
+            } else if(page!=null) {
+                y=layOut();
+                for(int i=0;i<page.entries().size();i++)addControls(page.entries().get(i),i,tops.get(i));
             }
             height=Math.max(BinderPage.sheetSize().height,y+BOTTOM_ROOM);
             revalidate();binder.contentChanged();repaint();
+        }
+
+        /** Where each sentence of the page starts; returns where the last one ends. */
+        private int layOut() {
+            tops.clear();
+            int y=6;
+            for(DiaryEntry entry:page.entries()) {tops.add(y);y+=entryHeight(entry)+ENTRY_GAP;}
+            return y;
+        }
+
+        /** Paints another day's page as this paper would show it, then puts this one back. */
+        void paintPage(Graphics2D g,DiaryPage day) {
+            DiaryPage shown=page;int shownEditing=editing;List<Integer> shownTops=new ArrayList<>(tops);
+            try {
+                if(day!=shown) {page=day;editing=-1;layOut();}
+                paintComponent(g);
+            } finally {
+                page=shown;editing=shownEditing;tops.clear();tops.addAll(shownTops);
+            }
         }
 
         @Override public Dimension getPreferredSize() {return new Dimension(SHEET_WIDTH,height);}

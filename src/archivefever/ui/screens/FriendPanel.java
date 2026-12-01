@@ -87,6 +87,12 @@ public final class FriendPanel extends SocialPanel {
 
     public boolean isDiaryBusyForTest() {return diary.isBusyForTest();}
 
+    public void dragDiaryForTest(int dx,boolean letGo) {diary.dragForTest(dx,letGo);}
+
+    public void letGoDiaryForTest() {diary.letGoForTest();}
+
+    public boolean isDiaryTurningForTest() {return diary.isTurningForTest();}
+
     public boolean isBusyForTest() {return isBusy();}
 
     public String noticeForTest() {return statusText();}

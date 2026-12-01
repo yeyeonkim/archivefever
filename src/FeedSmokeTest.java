@@ -159,6 +159,22 @@ public class FeedSmokeTest {
         click("달력 열기");click("최근 페이지 0");
         waitFor("the newest recent page",()->today.equals(panel().diaryDateForTest()) && named(app,"달력 닫기")==null);
 
+        // Turning by hand: to the left goes back a day, a short drag falls back, and nothing comes after today.
+        edt(()->{panel().dragDiaryForTest(-40,true);return true;});
+        waitFor("a short drag falls back",()->!panel().isDiaryTurningForTest());
+        check(edt(()->today.equals(panel().diaryDateForTest())),"a short drag stays on the day");
+        edt(()->{panel().dragDiaryForTest(-130,false);return true;});
+        check(edt(()->panel().isDiaryTurningForTest()),"the page lifts");
+        snapshot("diary-turning.png");
+        edt(()->{panel().letGoDiaryForTest();return true;});
+        waitFor("turned back a day",()->yesterday.equals(panel().diaryDateForTest()) && !panel().isDiaryTurningForTest());
+        edt(()->{panel().dragDiaryForTest(150,false);return true;});
+        snapshot("diary-turning-forward.png");
+        edt(()->{panel().letGoDiaryForTest();return true;});
+        waitFor("turned forward to today",()->today.equals(panel().diaryDateForTest()) && !panel().isDiaryTurningForTest());
+        edt(()->{panel().dragDiaryForTest(200,true);return true;});
+        check(edt(()->!panel().isDiaryTurningForTest() && today.equals(panel().diaryDateForTest())),"no page after today");
+
         DemoSocial alone=new DemoSocial(0,DemoBooks.load());
         for(String friend:new String[]{"kimyeyeon","seominji","munsujin","parkgwanjun"})alone.removeFriend(friend);
         edt(()->{panel().setSocial(alone);panel().reload();return true;});
