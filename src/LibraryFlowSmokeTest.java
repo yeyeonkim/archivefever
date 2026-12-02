@@ -359,11 +359,25 @@ public class LibraryFlowSmokeTest {
         // A book with more collected text than fits the page scrolls; marks land on what is in view.
         edt(()->{
             StringBuilder many=new StringBuilder();
-            for(int i=1;i<=60;i++)many.append(i>1?"\n":"").append("문장 ").append(i).append("번.");
+            for(int i=1;i<=90;i++)many.append(i>1?"\n":"").append("문장 ").append(i).append("번.");
             ReadingPanel page=new ReadingPanel("scroll-"+System.nanoTime(),"긴 책","",many.toString(),List.of(),"",()->{});
             page.setSize(412,917);layoutAll(page);
             archivefever.ui.components.ReadingText text=page.readingText();
             require(text.maxScroll()>0 && text.scrollOffset()==0,"Long text can be scrolled: "+text.maxScroll());
+            List<Float> soundedAt=new java.util.ArrayList<>();
+            text.setPageTurnSound(()->soundedAt.add(text.scrollOffset()));
+            JButton previous=(JButton)named(page,"Previous page"),next=(JButton)named(page,"Next page");
+            require(!previous.isEnabled() && next.isEnabled(),"Only next is available on the first page");
+            next.doClick(0);
+            float middle=text.scrollOffset();
+            require(middle>0 && middle<text.maxScroll(),"Next opens the middle page");
+            next.doClick(0);
+            require(!next.isEnabled() && text.scrollOffset()==text.maxScroll(),"Last page reached");
+            next.doClick(0);previous.doClick(0);
+            require(text.scrollOffset()==middle,"Previous returns to the same middle page");
+            previous.doClick(0);previous.doClick(0);
+            require(text.scrollOffset()==0 && soundedAt.equals(List.of(0f,middle,text.maxScroll(),middle)),
+                    "Each turn sounds on its starting page");
             text.setTool(archivefever.ui.components.ReadingText.Tool.PENCIL);
             clickAt(text,40,7);
             require(text.document().mark(0).underlined(),"A click at the top marks the first sentence");

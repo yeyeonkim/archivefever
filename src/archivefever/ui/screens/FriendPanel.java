@@ -43,6 +43,10 @@ public final class FriendPanel extends SocialPanel {
     private final Timer searchTimer=new Timer(SEARCH_DELAY_MILLIS,e->{if(view==View.FIND)runSearch();});
 
     public FriendPanel(Social social,ChoicePopup choices,Runnable onRequested) {
+        this(social,choices,onRequested,()->{});
+    }
+
+    public FriendPanel(Social social,ChoicePopup choices,Runnable onRequested,Runnable pageTurnSound) {
         super("friend");
         this.social=social;this.choices=choices;this.onRequested=onRequested;
         search.setBounds(71,154,302,28);search.setFont(typewriter(20));search.setForeground(AppColors.GRAY);
@@ -70,7 +74,7 @@ public final class FriendPanel extends SocialPanel {
         friendShelf.setTinted(true);
         rows.setOpaque(false);rows.setBounds(0,23,412,894);
         // Collecting a sentence is reached from the menu for now; the diary leaves that link out.
-        diary=new DiaryPanel(social,this::openList,this::openFind,null);
+        diary=new DiaryPanel(social,this::openList,this::openFind,null,pageTurnSound);
         diary.setBounds(0,0,412,917);
         for(JComponent component:new JComponent[]{search,searchButton,findMore,previous,next,shelf,friendShelf,rows,diary})add(component);
         showView(View.DIARY);

@@ -15,6 +15,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -65,8 +66,9 @@ public class FeedSmokeTest {
 
     /** The friend tab through real Swing components: the diary first, the friend list one link away. */
     private static void diaryScreen() throws Exception {
+        AtomicInteger pageSounds=new AtomicInteger();
         edt(()->{
-            app=new AppShell(()->{},()->{},()->{});
+            app=new AppShell(()->{},()->{},()->{},pageSounds::incrementAndGet);
             JFrame frame=new JFrame();frame.setContentPane(app);frame.pack();
             app.setSize(412,917);app.doLayout();
             ((JButton)named(app,"카카오 로그인")).doClick(0);
@@ -86,6 +88,7 @@ public class FeedSmokeTest {
         check(edt(()->named(app,"다음 날짜")!=null),"an older page links back to newer");
         click("이전 날짜");waitFor("an empty day skipped",()->today.minusDays(3).equals(panel().diaryDateForTest()));
         click("다음 날짜");waitFor("newer again",()->today.minusDays(1).equals(panel().diaryDateForTest()));
+        check(pageSounds.get()==3,"each date link plays one page sound");
         snapshot("diary-older.png");
 
         // Stamps, on yesterday's page: the friend's sentence is the second one.
@@ -160,11 +163,14 @@ public class FeedSmokeTest {
         waitFor("the newest recent page",()->today.equals(panel().diaryDateForTest()) && named(app,"달력 닫기")==null);
 
         // Turning by hand: to the left goes back a day, a short drag falls back, and nothing comes after today.
+        int beforeDrag=pageSounds.get();
         edt(()->{panel().dragDiaryForTest(-40,true);return true;});
         waitFor("a short drag falls back",()->!panel().isDiaryTurningForTest());
         check(edt(()->today.equals(panel().diaryDateForTest())),"a short drag stays on the day");
+        check(pageSounds.get()==beforeDrag+1,"a short drag sounds once when the page lifts");
         edt(()->{panel().dragDiaryForTest(-130,false);return true;});
         check(edt(()->panel().isDiaryTurningForTest()),"the page lifts");
+        check(pageSounds.get()==beforeDrag+2,"the turn sounds before the page is released");
         snapshot("diary-turning.png");
         edt(()->{panel().letGoDiaryForTest();return true;});
         waitFor("turned back a day",()->yesterday.equals(panel().diaryDateForTest()) && !panel().isDiaryTurningForTest());
@@ -174,6 +180,7 @@ public class FeedSmokeTest {
         waitFor("turned forward to today",()->today.equals(panel().diaryDateForTest()) && !panel().isDiaryTurningForTest());
         edt(()->{panel().dragDiaryForTest(200,true);return true;});
         check(edt(()->!panel().isDiaryTurningForTest() && today.equals(panel().diaryDateForTest())),"no page after today");
+        check(pageSounds.get()==beforeDrag+3,"each lifted page sounds once, including the cancelled turn");
 
         DemoSocial alone=new DemoSocial(0,DemoBooks.load());
         for(String friend:new String[]{"kimyeyeon","seominji","munsujin","parkgwanjun"})alone.removeFriend(friend);

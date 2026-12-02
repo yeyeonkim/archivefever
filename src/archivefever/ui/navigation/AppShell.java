@@ -43,6 +43,7 @@ public final class AppShell extends JPanel {
     private final Runnable shutterSound;
     private final Runnable notificationSound;
     private final Runnable editSound;
+    private final Runnable pageTurnSound;
     private Destination currentDestination;
     private boolean loggedIn;
     private boolean embedded;
@@ -84,6 +85,10 @@ public final class AppShell extends JPanel {
     public AppShell(Runnable shutterSound){this(shutterSound,null,null);}
     public AppShell(Runnable shutterSound,Runnable notificationSound){this(shutterSound,notificationSound,null);}
     public AppShell(Runnable shutterSound,Runnable notificationSound,Runnable editSound) {
+        this(shutterSound,notificationSound,editSound,null);
+    }
+    public AppShell(Runnable shutterSound,Runnable notificationSound,Runnable editSound,Runnable pageTurnSound) {
+        this.pageTurnSound=sound(pageTurnSound,"sounds/booksound.wav");
         this.editSound=sound(editSound,"sounds/mixkit-scissors-cutting-paper-2378.wav");
         this.shutterSound=sound(shutterSound,"sounds/camera-shutter-click-07.wav");
         this.notificationSound=sound(notificationSound,"sounds/mixkit-cooking-bell-ding-1791.wav");
@@ -108,7 +113,7 @@ public final class AppShell extends JPanel {
         sentenceScanPanel.addUploadAction(this::uploadSentence);
         sentenceScanPanel.setOnSelected(this::saveRecognizedText);
         content.add(sentenceScanPanel,"sentence-scan");
-        friendPanel=new FriendPanel(demoSocial,choicePopup,this::showRequestedSwap);
+        friendPanel=new FriendPanel(demoSocial,choicePopup,this::showRequestedSwap,this.pageTurnSound);
         content.add(friendPanel,Destination.FRIEND.name());
         bookSwapPanel=new BookSwapPanel(demoSocial,this::openSwapNote);
         content.add(bookSwapPanel,Destination.BOOK_SWAP.name());
@@ -455,8 +460,7 @@ public final class AppShell extends JPanel {
         JFrame frame=readingFrame;
         next.setExpandedMode(readingPanel.isExpandedMode());
         readingPanel.finishTransition();
-        readingPanel=next;
-        frame.setContentPane(next);
+        installReadingPage(frame,next);
         frame.revalidate();
         frame.repaint();
     }
@@ -470,12 +474,17 @@ public final class AppShell extends JPanel {
         mainWindowSize=frame.getSize();
         mainWindowLocation=frame.getLocation();
         mainWindowResizable=frame.isResizable();
-        readingPanel=panel;
         if(!embedded)frame.setResizable(true);
-        frame.setContentPane(readingPanel);
+        installReadingPage(frame,panel);
         if(!embedded)frame.setSize(readingWindowSize(frame,false));
         frame.revalidate();
         frame.repaint();
+    }
+
+    private void installReadingPage(JFrame frame,ReadingPanel panel) {
+        panel.readingText().setPageTurnSound(pageTurnSound);
+        readingPanel=panel;
+        frame.setContentPane(panel);
     }
 
     private void returnToArchive() {
