@@ -33,7 +33,7 @@ public final class DemoSocial implements Social {
     private final Map<String,Friend> friends=new LinkedHashMap<>();
     private final Map<String,List<BookSpine>> libraries=new HashMap<>();
     private final Map<String,BookSwap> swaps=new LinkedHashMap<>();
-    private final Map<String,List<String>> comments=new HashMap<>();
+    private final Map<String,List<SwapRecord.Comment>> comments=new HashMap<>();
     private final Map<String,String> requestResults=new HashMap<>();
     /** Oldest first; shown newest first. */
     private final List<Notice> notices=new ArrayList<>();
@@ -77,7 +77,7 @@ public final class DemoSocial implements Social {
                 "jacques Derrda",AppTheme.image("images/social/cover-archive-fever.png"),BookSwap.Stage.READING),List.of());
         addDemoSwap(new BookSwap("swap-human-acts","munsujin","@sujin","소년이 온다","한강",
                 AppTheme.image("images/social/cover-human-acts.png"),BookSwap.Stage.READING),
-                List.of("@jinlim : 마침표만으로 작가의 의도를 선명하게 표현할 수 있다는게 인상깊었어."));
+                List.of(new SwapRecord.Comment(0,"@jinlim : 마침표만으로 작가의 의도를 선명하게 표현할 수 있다는게 인상깊었어.")));
         addDemoSwap(new BookSwap("swap-stranger",SWAP_REQUESTER_ID,"@mminzza","이방인","알베르 카뮈",
                 AppTheme.image("images/social/cover-stranger.png"),BookSwap.Stage.READING),List.of());
         requestedBook=books.size()>4?books.get(4):null;
@@ -132,7 +132,7 @@ public final class DemoSocial implements Social {
         libraries.put(id,List.copyOf(books));
     }
 
-    private void addDemoSwap(BookSwap swap,List<String> notes) {
+    private void addDemoSwap(BookSwap swap,List<SwapRecord.Comment> notes) {
         swaps.put(swap.id(),swap);comments.put(swap.id(),notes);
     }
 

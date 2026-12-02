@@ -29,7 +29,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import javax.imageio.ImageIO;
 
@@ -159,7 +158,7 @@ public final class ServerSocial implements Social {
         }
         PassagePage page=new PassagePage(passages);
         Map<Integer,ReadingDocument.Mark> mine=new HashMap<>();
-        Map<Integer,List<String>> theirs=new TreeMap<>();
+        List<SwapRecord.Comment> comments=new ArrayList<>();
         for(Object note:Json.list(Json.field(records,"notes"))) {
             Integer at=page.sentenceAt(((Number)Json.field(note,"passageId")).longValue(),Json.integer(note,"sentence"));
             String words=Json.string(note,"text")==null?"":Json.string(note,"text");
@@ -167,11 +166,8 @@ public final class ServerSocial implements Social {
             if(own && at!=null)mine.put(at,new ReadingDocument.Mark(Boolean.TRUE.equals(Json.field(note,"underlined")),
                     Boolean.TRUE.equals(Json.field(note,"highlighted")),!words.isEmpty(),words));
             // A memo whose sentence cannot be found any more is still shown, below the others.
-            else if(!words.isEmpty())theirs.computeIfAbsent(at==null?Integer.MAX_VALUE:at,key->new ArrayList<>())
-                    .add("@"+Json.string(note,"by")+" : "+words);
+            else if(!words.isEmpty())comments.add(new SwapRecord.Comment(at==null?-1:at,"@"+Json.string(note,"by")+" : "+words));
         }
-        List<String> comments=new ArrayList<>();
-        theirs.values().forEach(comments::addAll);
         ReadingDocument.MarkStore store=kept?Social.keptRecord():(sentence,mark)->{
             PassagePage.Passage passage=page.passageOf(sentence);
             if(passage==null)throw new IOException("no passage here");
