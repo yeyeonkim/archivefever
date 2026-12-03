@@ -1,6 +1,7 @@
 package archivefever.ui.components;
 
 import archivefever.model.ReadingDocument;
+import archivefever.model.SwapRecord;
 import archivefever.ui.theme.AppFonts;
 import javax.swing.*;
 import java.awt.*;
@@ -16,7 +17,7 @@ import java.util.List;
 public final class ReadingText extends JPanel {
     public enum Tool { NONE, PENCIL, HIGHLIGHTER, PEN }
     private record Row(TextLayout layout,int start,int end,float baseline) {}
-    private record Memo(int sentence,List<Row> rows,float top,float height) {}
+    private record Memo(int sentence,boolean own,List<Row> rows,float top,float height) {}
     private static final FontRenderContext FRC=new FontRenderContext(null,true,true);
     private final ReadingDocument document;
     private final JTextArea editor=new JTextArea();
@@ -26,11 +27,10 @@ public final class ReadingText extends JPanel {
     private Tool tool=Tool.NONE;
     private int editing=-1,zoom;
     private double scale=1;
-    private float paragraphBottom;
     private String status;
-    private final List<String> comments;
+    private static final int MEMO_INDENT=12;
+    private final Map<Integer,List<String>> comments=new HashMap<>();
     private final String memoAuthor;
-    private final List<Row> commentRows=new ArrayList<>();
     private final Map<Row,Integer> nameLengths=new HashMap<>();
     private int bodyX,commentX;
     private String placeholder="";
@@ -44,10 +44,12 @@ public final class ReadingText extends JPanel {
 
     public ReadingText(ReadingDocument document) {this(document,List.of(),"");}
 
-    /** Shared-note variant: friends' comments and "@me : note" lines appear under the passage. */
-    public ReadingText(ReadingDocument document,List<String> comments,String memoAuthor) {
+    /** Shared reading shows both readers' notes directly below the sentence they concern. */
+    public ReadingText(ReadingDocument document,List<SwapRecord.Comment> comments,String memoAuthor) {
         this.document=document;status=document.loadWarning();
-        this.comments=List.copyOf(comments);this.memoAuthor=memoAuthor;
+        this.memoAuthor=memoAuthor;
+        for(SwapRecord.Comment comment:comments)
+            this.comments.computeIfAbsent(comment.sentence(),key->new ArrayList<>()).add(comment.text());
         setLayout(null);setOpaque(false);
         getAccessibleContext().setAccessibleName("독서 본문: 필기구 선택 후 문장을 클릭하세요");
         editor.setOpaque(false);editor.setLineWrap(true);editor.setWrapStyleWord(true);
@@ -80,7 +82,7 @@ public final class ReadingText extends JPanel {
             private void popup(MouseEvent e){
                 if(!e.isPopupTrigger())return;
                 double y=e.getY()/scale+scroll;
-                for(Memo memo:memos)if(y>=memo.top && y<memo.top+memo.height){menu(e,memo.sentence);break;}
+                for(Memo memo:memos)if(memo.own && y>=memo.top && y<memo.top+memo.height){menu(e,memo.sentence);break;}
             }
             @Override public void mousePressed(MouseEvent e){pressY=e.getY();pressScroll=scroll;dragged=false;popup(e);}
             @Override public void mouseReleased(MouseEvent e){popup(e);}
@@ -99,7 +101,7 @@ public final class ReadingText extends JPanel {
                 Point2D point=new Point2D.Double(e.getX()/scale-bodyX,e.getY()/scale+scroll);
                 int sentence=sentenceAt(point);
                 if(sentence>=0)apply(sentence);
-                else for(Memo memo:memos)if(point.getY()>=memo.top && point.getY()<memo.top+memo.height){edit(memo.sentence);break;}
+                else for(Memo memo:memos)if(memo.own && point.getY()>=memo.top && point.getY()<memo.top+memo.height){edit(memo.sentence);break;}
             }
         };
         addMouseListener(mouse);addMouseMotionListener(mouse);addMouseWheelListener(mouse);
@@ -197,9 +199,12 @@ public final class ReadingText extends JPanel {
     private Font font(){return AppFonts.body(14*zoomFactor()).deriveFont(Map.of(TextAttribute.TRACKING,-.02f));}
     private float lineHeight(){return 14*zoomFactor();}
     private static List<Row> wrap(String text,Font font,float width,float top) {
-        List<Row> result=new ArrayList<>();if(text.isEmpty())return result;
-        // Preserve explicit memo newlines while keeping document character offsets.
-        int offset=0;
+        List<Row> result=new ArrayList<>();
+        appendRows(result,text,0,font,width,top);
+        return result;
+    }
+    private static float appendRows(List<Row> result,String text,int offset,Font font,float width,float top){
+        if(text.isEmpty())return top;
         for(String paragraph:text.split("\\n",-1)){
             if(paragraph.isEmpty()){top+=font.getSize2D();offset++;continue;}
             AttributedString attributed=new AttributedString(paragraph);attributed.addAttribute(TextAttribute.FONT,font);
@@ -211,11 +216,7 @@ public final class ReadingText extends JPanel {
             }
             offset+=paragraph.length()+1;
         }
-        return result;
-    }
-    /** Top of the line a row was laid out on; the reverse of how {@link #wrap} places a baseline. */
-    private float lineTop(Row row){
-        return row.baseline-row.layout.getAscent()-(lineHeight()-row.layout.getAscent()-row.layout.getDescent())/2;
+        return top;
     }
     private void refresh(){revalidate();doLayout();repaint();}
     private void stash(){if(editing>=0)drafts.put(editing,editor.getText());}
@@ -223,7 +224,10 @@ public final class ReadingText extends JPanel {
         if(closed())return;
         stash();editing=sentence;
         editor.setText(drafts.getOrDefault(sentence,document.mark(sentence).note()));
-        editor.setVisible(true);refresh();editor.requestFocusInWindow();
+        editor.setVisible(true);refresh();
+        if(editor.getY()<0 || editor.getY()+editor.getFont().getSize()>getHeight())
+            scrollTo(scroll+(float)(editor.getY()/scale)-lineHeight());
+        editor.requestFocusInWindow();
     }
     private void apply(int sentence){
         if(tool==Tool.NONE){if(sentenceAction!=null)sentenceAction.accept(sentence);return;}
@@ -246,30 +250,52 @@ public final class ReadingText extends JPanel {
         }catch(IOException e){status="메모 저장 실패: 입력 내용은 유지됩니다.";repaint();}
     }
     @Override public void doLayout(){
-        rows.clear();rows.addAll(wrap(document.text(),font(),327,0));
-        // Where the last line ends, not the number of lines: a blank line between passages takes room too.
-        paragraphBottom=rows.isEmpty()?0:lineTop(rows.get(rows.size()-1))+lineHeight();
-        memos.clear();commentRows.clear();nameLengths.clear();float y=paragraphBottom+15;
-        editor.setFont(font().deriveFont((float)(font().getSize2D()*scale)));
-        for(String comment:comments){
-            List<Row> noteRows=wrap(comment,font(),327,y);
-            rememberName(comment,noteRows);commentRows.addAll(noteRows);
-            y+=Math.max(lineHeight()*2,noteRows.size()*lineHeight())+8;
-        }
+        rows.clear();memos.clear();nameLengths.clear();
+        Font bodyFont=font();
+        editor.setFont(bodyFont.deriveFont((float)(bodyFont.getSize2D()*scale)));
+        int editorWidth=(int)Math.round((327-MEMO_INDENT)*scale);
+        editor.setSize(editorWidth,editor.getHeight());
+        String text=document.text();
+        int start=0;
+        float y=0;
         for(int i=0;i<document.sentences().size();i++){
-            ReadingDocument.Mark mark=document.mark(i);if(!mark.memo())continue;
-            String content=i==editing?editor.getText():memoAuthor.isEmpty()?mark.note():memoAuthor+" : "+mark.note();
-            List<Row> noteRows=wrap(content,font(),327,y);
-            if(i!=editing)rememberName(content,noteRows);
-            float height=Math.max(lineHeight()*2,noteRows.size()*lineHeight())+8;
-            memos.add(new Memo(i,noteRows,y,height));
-            if(i==editing)editor.setBounds((int)Math.round(commentX*scale),(int)Math.round((y-scroll)*scale),(int)Math.round(327*scale),
-                    (int)Math.ceil(Math.min(height+lineHeight()*2,Math.max(lineHeight()*2,getHeight()/scale-(y-scroll)))*scale));
-            y+=height;
+            ReadingDocument.Mark mark=document.mark(i);
+            List<String> replies=comments.getOrDefault(i,List.of());
+            if(!mark.memo() && replies.isEmpty())continue;
+            // Keep unannotated prose flowing. Break after the sentence that has replies.
+            int end=document.sentences().get(i).end();
+            y=appendRows(rows,text.substring(start,end),start,bodyFont,327,y);
+            for(String reply:replies)y=addMemo(i,false,reply,bodyFont,y);
+            if(mark.memo()){
+                String note=i==editing?editor.getText():memoAuthor.isEmpty()?mark.note():memoAuthor+" : "+mark.note();
+                y=addMemo(i,true,note,bodyFont,y);
+            }
+            start=end;
+            // The reply block already starts a new line. Keep any further blank lines.
+            if(start<text.length() && text.charAt(start)=='\n')start++;
         }
-        contentBottom=memos.isEmpty() && commentRows.isEmpty()?paragraphBottom:y;
+        y=appendRows(rows,text.substring(start),start,bodyFont,327,y);
+        for(String reply:comments.getOrDefault(-1,List.of()))y=addMemo(-1,false,reply,bodyFont,y);
+        contentBottom=y;
         scroll=Math.max(0,Math.min(scroll,maxScroll()));
+        if(editing>=0){
+            for(Memo memo:memos)if(memo.own && memo.sentence==editing){
+                editor.setBounds((int)Math.round((commentX+MEMO_INDENT)*scale),(int)Math.round((memo.top-scroll)*scale),
+                        editorWidth,(int)Math.ceil(memo.height*scale));
+                break;
+            }
+        }
         updatePageActions();
+    }
+    private float addMemo(int sentence,boolean own,String text,Font font,float y){
+        float top=y+4;
+        List<Row> lines=new ArrayList<>();
+        float bottom=appendRows(lines,text,0,font,327-MEMO_INDENT,top);
+        float height=Math.max(lineHeight(),bottom-top);
+        if(own && sentence==editing)height=Math.max(height,(float)(editor.getPreferredSize().height/scale));
+        else rememberName(text,lines);
+        memos.add(new Memo(sentence,own,lines,top,height));
+        return top+height+6;
     }
     private Shape segment(Row row,int start,int end){
         Shape shape=row.layout.getLogicalHighlightShape(start-row.start,end-row.start);
@@ -319,19 +345,19 @@ public final class ReadingText extends JPanel {
             g.setColor(Color.BLACK);row.layout.draw(g,0,row.baseline);
         }
         g.translate(-bodyX,0);
-        if(!memos.isEmpty() || !commentRows.isEmpty()){
-            g.setColor(Color.BLACK);g.setStroke(new BasicStroke(.7f));
-            g.draw(new Line2D.Float(0,paragraphBottom+11,335,paragraphBottom+11));
+        g.translate(commentX+MEMO_INDENT,0);
+        for(Memo memo:memos){
+            if(memo.top+memo.height<viewTop || memo.top>viewBottom)continue;
+            g.setColor(new Color(0xA69B8C));g.setStroke(new BasicStroke(1f));
+            g.draw(new Line2D.Float(-5,memo.top,-5,memo.top+memo.height));
             g.setColor(new Color(0x474747));
-            g.translate(commentX,0);
-            for(Row row:commentRows)drawNoteRow(g,row);
-            for(Memo memo:memos)if(memo.sentence!=editing)for(Row row:memo.rows)drawNoteRow(g,row);
-            g.translate(-commentX,0);
+            if(!memo.own || memo.sentence!=editing)for(Row row:memo.rows)drawNoteRow(g,row);
         }
+        g.translate(-commentX-MEMO_INDENT,0);
         if(!status.isEmpty()){
             g.setColor(new Color(0x9A2929));g.setFont(AppFonts.body(11));
             // Below the memos, when there are that many, and never off the bottom of the page.
-            float below=Math.max(paragraphBottom+130,memos.isEmpty() && commentRows.isEmpty()?0:contentBottom+lineHeight());
+            float below=contentBottom+(memos.isEmpty()?130:lineHeight());
             g.drawString(status,0,Math.min(scroll+(float)(getHeight()/scale)-8,below));
         }
         g.dispose();

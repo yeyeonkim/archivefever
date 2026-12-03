@@ -15,10 +15,29 @@ public class ReadingToolsSmokeTest {
         text.dispatchEvent(new MouseEvent(text,MouseEvent.MOUSE_CLICKED,System.currentTimeMillis(),0,x,y,1,false));
     }
     private static void require(boolean condition,String message){if(!condition)throw new AssertionError(message);}
+    private static void checkSwapReplies(){
+        var marks=java.util.Map.of(0,new ReadingDocument.Mark(false,false,true,"내 첫 메모"));
+        ReadingDocument doc=new ReadingDocument("swap-replies","첫 문장. 둘째 문장.\n\n셋째 문장.",marks,(sentence,mark)->{});
+        var replies=java.util.List.of(new SwapRecord.Comment(0,"@friend : 첫 댓글"),
+                new SwapRecord.Comment(1,"@friend : 둘째 댓글"));
+        ReadingText text=new ReadingText(doc,replies,"@me");
+        text.setSize(335,500);text.doLayout();text.setTool(ReadingText.Tool.PEN);
+        click(text,18,23);
+        require(!text.memoEditor().isVisible(),"A friend's reply is read only");
+        click(text,18,47);
+        require(text.memoEditor().getText().equals("내 첫 메모"),"My reply follows the friend's on the first sentence");
+        text.saveMemo();
+        click(text,8,68);
+        require(doc.mark(1).memo() && text.memoEditor().getY()>80,"Second sentence opens its own inline editor");
+        text.memoEditor().setText("둘째 문장 메모\n두 번째 줄");text.saveMemo();
+        require(doc.mark(0).note().equals("내 첫 메모") && doc.mark(1).note().endsWith("두 번째 줄"),
+                "Saving a multiline swap reply keeps each sentence's notes");
+    }
     public static void main(String[] args)throws Exception {
         System.setProperty("archivefever.notes.dir",Files.createTempDirectory("archivefever-notes-test-").toString());
         SwingUtilities.invokeAndWait(()->{
             try {
+                checkSwapReplies();
                 BookSpine book=new BookSpine("annotations-test","죽은 신을 위하여",new BufferedImage(1,1,2),1);
                 ReadingPanel panel=new ReadingPanel(book,()->{});panel.setSize(412,917);layout(panel);
                 ReadingText text=panel.readingText();ReadingDocument doc=text.document();
@@ -32,33 +51,36 @@ public class ReadingToolsSmokeTest {
                 click(text,10,6);require(doc.mark(0).highlighted() && doc.mark(0).underlined(),"Combined annotations");
                 panel.stationeryButtons().get(3).doClick(0);click(text,10,6);
                 require(doc.mark(0).memo() && text.memoEditor().isVisible(),"Sentence memo editor");
+                int firstMemoY=text.memoEditor().getY()+4;
                 text.memoEditor().setText("첫 번째 문장에 대한 메모");
                 text.memoEditor().getActionMap().get("save").actionPerformed(new ActionEvent(text,0,"save"));
                 require(!text.memoEditor().isVisible() && doc.mark(0).note().equals("첫 번째 문장에 대한 메모"),"Enter saves memo");
                 ReadingDocument reopened=new ReadingDocument(book.id(),doc.text());
                 require(reopened.mark(0).equals(doc.mark(0)) && reopened.mark(1).equals(doc.mark(1)),"Persist after reopening book");
                 require(!new ReadingDocument("different-book",doc.text()).mark(0).underlined(),"Book isolation");
-                click(text,10,34);text.memoEditor().setText("두 번째 문장 메모");text.saveMemo();
+                // The first reply lies between the two sentences, and the second sentence moves below it.
+                int secondSentenceY=firstMemoY+22;
+                click(text,10,secondSentenceY);text.memoEditor().setText("두 번째 문장 메모");text.saveMemo();
                 require(doc.mark(0).note().equals("첫 번째 문장에 대한 메모") && doc.mark(1).note().equals("두 번째 문장 메모"),"Separate sentence notes");
                 panel.stationeryButtons().get(0).doClick(0);click(text,10,6);
                 require(!doc.mark(0).underlined() && doc.mark(0).highlighted(),"Underline toggle preserves highlight");
                 click(text,10,6);require(doc.mark(0).underlined(),"Underline toggles back on");
-                panel.stationeryButtons().get(2).doClick(0);click(text,10,34);
+                panel.stationeryButtons().get(2).doClick(0);click(text,10,secondSentenceY);
                 require(!doc.mark(1).highlighted() && doc.mark(0).underlined(),"Highlight toggles off independently");
-                click(text,10,34);require(doc.mark(1).highlighted(),"Highlight toggles back on");
-                click(text,10,60);
+                click(text,10,secondSentenceY);require(doc.mark(1).highlighted(),"Highlight toggles back on");
+                click(text,16,firstMemoY);
                 require(text.memoEditor().isVisible() && text.memoEditor().getText().equals("첫 번째 문장에 대한 메모"),"Click saved memo to edit");
                 text.memoEditor().setText("수정된 메모");text.saveMemo();
                 require(new ReadingDocument(book.id(),doc.text()).mark(0).note().equals("수정된 메모"),"Edited memo persists");
-                click(text,10,60);text.memoEditor().setText("첫 번째 문장에 대한 메모");text.saveMemo();
+                click(text,16,firstMemoY);text.memoEditor().setText("첫 번째 문장에 대한 메모");text.saveMemo();
                 text.deleteMemo(1);
                 require(!doc.mark(1).memo() && doc.mark(1).highlighted() && doc.mark(0).memo(),"Delete only chosen memo");
                 require(!new ReadingDocument(book.id(),doc.text()).mark(1).memo(),"Deletion persists");
-                panel.stationeryButtons().get(3).doClick(0);click(text,10,34);
+                panel.stationeryButtons().get(3).doClick(0);click(text,10,secondSentenceY);
                 text.memoEditor().setText("임시 메모");text.saveMemo();
-                click(text,10,34);text.memoEditor().setText("   ");text.saveMemo();
+                click(text,10,secondSentenceY);text.memoEditor().setText("   ");text.saveMemo();
                 require(!doc.mark(1).memo(),"Empty Enter deletes saved memo");
-                click(text,10,34);text.memoEditor().setText("");text.saveMemo();
+                click(text,10,secondSentenceY);text.memoEditor().setText("");text.saveMemo();
                 require(!doc.mark(1).memo(),"Empty Enter also removes newly opened empty memo");
                 BufferedImage headerBefore=new BufferedImage(412,917,2);
                 Graphics2D headerGraphics=headerBefore.createGraphics();panel.paint(headerGraphics);headerGraphics.dispose();
@@ -78,7 +100,7 @@ public class ReadingToolsSmokeTest {
                 require(doc.mark(0).note().equals("첫 번째 문장에 대한 메모"),"Memo survives animated snap");
                 // Verify inverse scaled hit testing rather than applying to a stale text position.
                 panel.setSize(330,734);layout(panel);
-                panel.stationeryButtons().get(0).doClick(0);click(text,8,27);
+                panel.stationeryButtons().get(0).doClick(0);click(text,8,(int)(secondSentenceY*.8));
                 require(doc.mark(1).underlined(),"Scaled sentence click");
                 panel.setSize(412,917);layout(panel);
                 BufferedImage image=new BufferedImage(412,917,2);Graphics2D g=image.createGraphics();panel.paint(g);g.dispose();

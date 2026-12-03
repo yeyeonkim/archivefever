@@ -1,6 +1,7 @@
 package archivefever.ui.screens;
 
 import archivefever.model.BookSpine;
+import archivefever.model.SwapRecord;
 import archivefever.ui.components.StationeryButton;
 import archivefever.ui.components.ReadingText;
 import archivefever.model.ReadingDocument;
@@ -33,13 +34,13 @@ public final class ReadingPanel extends JPanel {
 
     /** Book swap notes reuse this page; a non-empty memoAuthor selects the shared-note layout. */
     public ReadingPanel(String documentId,String title,String author,String text,
-                        List<String> comments,String memoAuthor,Runnable onReturn) {
+                        List<SwapRecord.Comment> comments,String memoAuthor,Runnable onReturn) {
         this(new ReadingDocument(documentId,text),title,author,comments,memoAuthor,onReturn);
     }
 
     /** A page over a document prepared elsewhere: the shared record of a book swap, memos included. */
     public ReadingPanel(ReadingDocument document,String title,String author,
-                        List<String> comments,String memoAuthor,Runnable onReturn) {
+                        List<SwapRecord.Comment> comments,String memoAuthor,Runnable onReturn) {
         setLayout(new BorderLayout());
         scene=new Scene(document,title,author,comments,memoAuthor,onReturn,this);
         add(scene,BorderLayout.CENTER);
@@ -135,7 +136,7 @@ public final class ReadingPanel extends JPanel {
         private final List<StationeryButton> stationery;
         private double scale=1,offsetX,offsetY;
 
-        Scene(ReadingDocument document,String title,String author,List<String> comments,
+        Scene(ReadingDocument document,String title,String author,List<SwapRecord.Comment> comments,
               String memoAuthor,Runnable onReturn,ReadingPanel owner) {
             this.owner=owner;
             setOpaque(true);
