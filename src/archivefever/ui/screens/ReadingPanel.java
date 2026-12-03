@@ -130,6 +130,7 @@ public final class ReadingPanel extends JPanel {
         private final boolean sharedNote;
         private static final String QUOTE="즉 타락은 자체로 이미 자기 지양이요, 상처는 자체로 이미 자신의 치유이다. 그러니 타락의 인식은 결국 오인이요, 왜곡된 시각의 효과이다.";
         private final ReadingText readingText;
+        private final JButton previousPage,nextPage;
         private final ReturnButton returnButton;
         private final List<StationeryButton> stationery;
         private double scale=1,offsetX,offsetY;
@@ -142,6 +143,8 @@ public final class ReadingPanel extends JPanel {
             setLayout(new ReadingLayout(this));
             this.title=title;this.author=author;sharedNote=!memoAuthor.isEmpty();
             readingText=new ReadingText(document,comments,memoAuthor);
+            previousPage=pageButton(readingText.previousPageAction(),"Previous page");
+            nextPage=pageButton(readingText.nextPageAction(),"Next page");
             returnButton=new ReturnButton(onReturn);
             stationery=List.of(
                     new StationeryButton("pencil","images/read/pencil.png"),
@@ -152,6 +155,7 @@ public final class ReadingPanel extends JPanel {
             // Later Figma layers appear above earlier ones.
             stationery.forEach(button->add(button,0));
             add(readingText,0);
+            add(previousPage,0);add(nextPage,0);
             stationery.get(0).setToolTipText("연필: 선택 후 문장을 클릭하면 밑줄");
             stationery.get(2).setToolTipText("형광펜: 선택 후 문장을 클릭하면 하이라이트");
             stationery.get(3).setToolTipText("볼펜: 선택 후 문장을 클릭하면 메모 · Enter로 저장");
@@ -168,6 +172,14 @@ public final class ReadingPanel extends JPanel {
             getActionMap().put("return",new AbstractAction() {
                 @Override public void actionPerformed(java.awt.event.ActionEvent e) {onReturn.run();}
             });
+        }
+
+        private JButton pageButton(Action action,String name){
+            JButton button=new JButton(action);
+            button.setBorderPainted(false);button.setContentAreaFilled(false);
+            button.setMargin(new Insets(0,0,0,0));
+            button.getAccessibleContext().setAccessibleName(name);
+            return button;
         }
 
         private void selectTool(ReadingText.Tool tool,int index){
@@ -208,6 +220,12 @@ public final class ReadingPanel extends JPanel {
             setAt(readingText,expanded?243.58:sharedPortrait?38:28,expanded?146:sharedPortrait?179:163,335,expanded?600:500);
             readingText.setInsets(sharedPortrait?6:0,sharedPortrait?3:0);
             readingText.setDisplayScale(scale);
+            double pageLeft=expanded?243.58:sharedPortrait?38:28;
+            double footerY=expanded?750:sharedPortrait?680:666;
+            setAt(previousPage,pageLeft,footerY,84,28);
+            setAt(nextPage,pageLeft+251,footerY,84,28);
+            Font pageFont=AppFonts.typewriter((float)(15*scale));
+            previousPage.setFont(pageFont);nextPage.setFont(pageFont);
             stationery.forEach(button->button.layoutAt(scale,offsetX,offsetY));
             returnButton.setDisplayScale(scale);
         }

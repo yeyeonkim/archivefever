@@ -53,6 +53,7 @@ final class DiaryPanel extends SocialPanel {
 
     private Social social;
     private final Runnable archive;
+    private final Runnable pageTurnSound;
     private final BinderPage binder=new BinderPage();
     private final Sheet sheet=new Sheet();
     private final JButton friendsLink, membersRow;
@@ -92,9 +93,10 @@ final class DiaryPanel extends SocialPanel {
      * @param searchFriends opens friend search, for when the user has no friends yet
      * @param archive goes to collecting a sentence; null leaves the link out
      */
-    DiaryPanel(Social social,Runnable openFriends,Runnable searchFriends,Runnable archive) {
+    DiaryPanel(Social social,Runnable openFriends,Runnable searchFriends,Runnable archive,Runnable pageTurnSound) {
         super("diary");
         this.social=social;this.archive=archive;
+        this.pageTurnSound=pageTurnSound;
         friendsLink=hit("친구 목록",318,80,78,24,openFriends);
         membersRow=hit("멤버 보기",MEMBER_X-2,MEMBER_Y-2,140,MEMBER_SIZE+4,openFriends);
         findFriend=link("find a friend","친구 찾기",0,0,130,24,typewriter(16),AppColors.INK);
@@ -207,6 +209,7 @@ final class DiaryPanel extends SocialPanel {
         if(page==null || calendarOpen || editing>=0 || isBusy() || turner.isTurning())return false;
         LocalDate to=older?page.older():page.newer();
         if(to==null)return false;
+        pageTurnSound.run();
         tray.close();
         turnTo=to;turnPage=null;
         turner.start(older,writing(page,binder.scroll()),null,binder.paper());

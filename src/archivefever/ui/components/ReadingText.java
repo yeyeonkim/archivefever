@@ -36,6 +36,9 @@ public final class ReadingText extends JPanel {
     private String placeholder="";
     /** How far the text is scrolled up, and where its last line or memo ends, in design pixels. */
     private float scroll,contentBottom;
+    private final Action previousPage=pageAction(false);
+    private final Action nextPage=pageAction(true);
+    private Runnable pageTurnSound=()->{};
     /** Told which sentence was pressed while no tool was in hand; null when nobody wants to know. */
     private java.util.function.IntConsumer sentenceAction;
 
@@ -101,13 +104,42 @@ public final class ReadingText extends JPanel {
         };
         addMouseListener(mouse);addMouseMotionListener(mouse);addMouseWheelListener(mouse);
     }
-    /** How far the text can be scrolled: zero while all of it fits on the page. */
-    public float maxScroll(){return (float)Math.max(0,contentBottom+lineHeight()-getHeight()/scale);}
+    /** Whole body lines per page keep the first line on each new page readable. */
+    private float pageHeight(){
+        return lineHeight()*Math.max(1,(int)Math.floor(getHeight()/scale/lineHeight()));
+    }
+    /** The top of the last page, including a last page that is only partly filled. */
+    public float maxScroll(){
+        if(getHeight()==0 || contentBottom<=getHeight()/scale)return 0;
+        float height=pageHeight();
+        return (float)Math.ceil((contentBottom-getHeight()/scale)/height)*height;
+    }
+    public Action previousPageAction(){return previousPage;}
+    public Action nextPageAction(){return nextPage;}
+    public void setPageTurnSound(Runnable sound){pageTurnSound=Objects.requireNonNull(sound);}
+    private Action pageAction(boolean forward){
+        Action action=new AbstractAction(forward?"Next":"Previous"){
+            @Override public void actionPerformed(ActionEvent event){
+                if(!isEnabled())return;
+                float height=pageHeight();
+                double page=forward?Math.floor(scroll/height)+1:Math.ceil(scroll/height)-1;
+                pageTurnSound.run();
+                scrollTo((float)(page*height));
+            }
+        };
+        action.setEnabled(false);
+        return action;
+    }
+    private void updatePageActions(){
+        previousPage.setEnabled(scroll>0);
+        nextPage.setEnabled(scroll<maxScroll());
+    }
     public float scrollOffset(){return scroll;}
     public void scrollTo(float offset){
         float next=Math.max(0,Math.min(offset,maxScroll()));
         if(next==scroll)return;
         scroll=next;
+        updatePageActions();
         // Only an open memo editor has a place of its own to move; the rest is repainted.
         if(editing>=0)doLayout();
         repaint();
@@ -237,6 +269,7 @@ public final class ReadingText extends JPanel {
         }
         contentBottom=memos.isEmpty() && commentRows.isEmpty()?paragraphBottom:y;
         scroll=Math.max(0,Math.min(scroll,maxScroll()));
+        updatePageActions();
     }
     private Shape segment(Row row,int start,int end){
         Shape shape=row.layout.getLogicalHighlightShape(start-row.start,end-row.start);
